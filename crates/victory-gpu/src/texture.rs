@@ -45,6 +45,8 @@ pub(crate) struct Staging {
     mips: u32,
     /// First mip to read from `layout` for host mip zero.
     first_mip: u32,
+    /// Title levels removed from both the host texture and staging layout.
+    layout_mip_drop: u32,
     /// Full title extent for the indexed upload budget and residency checks.
     title_bytes: usize,
     /// The staging buffer's bytes (counted in `STAGED` while it lives).
@@ -964,10 +966,10 @@ impl Staging {
     /// levels would be.
     fn judgement(&self) -> [u64; 2] {
         let start = self.memory as u64;
-        let first = crate::descriptor::host::first_viewed(start).map_or(0, u64::from);
+        let first = crate::descriptor::host::first_viewed(start).unwrap_or(0).saturating_sub(self.layout_mip_drop);
         let limit = crate::descriptor::host::next_start(start, start.saturating_add(self.layout.size))
             .map_or(u64::MAX, |at| at - start);
-        [first, limit]
+        [u64::from(first), limit]
     }
 
     /// What [`Staging::judgement`] said at the last detiling.
@@ -1600,7 +1602,8 @@ fn staging(resource: This, texture: &ID3D12Resource) -> Option<Arc<Staging>> {
     STAGED[0].fetch_add(1, std::sync::atomic::Ordering::Relaxed);
     STAGED[1].fetch_add(total, std::sync::atomic::Ordering::Relaxed);
     let title_bytes = layout.size as usize;
-    let (layout, first_mip) = staging_layout(layout, crate::resource::drop_levels(&desc));
+    let drop = crate::resource::drop_levels(&desc);
+    let (layout, first_mip) = staging_layout(layout, drop);
     let s = Arc::new(Staging {
         buffer,
         #[cfg(feature = "diagnostics")]
@@ -1611,6 +1614,7 @@ fn staging(resource: This, texture: &ID3D12Resource) -> Option<Arc<Staging>> {
         layout,
         mips: u32::from(d.MipLevels),
         first_mip,
+        layout_mip_drop: drop - first_mip,
         title_bytes,
         bytes: total,
         memory,

@@ -287,9 +287,8 @@ pub(crate) struct Tiled {
     /// The bytes all its tiles would take.
     pub(crate) full: u64,
     given: Mutex<Given>,
-    /// The first level a view of the texture may show: the first one that
-    /// is held or was written by the card and has tiles (`u32::MAX`: none
-    /// yet).
+    /// The levels a view may show: held or written by the card and backed
+    /// by tiles, one bit per level.
     shown: AtomicU32,
     /// The levels held at the last upload (a bit a level).
     held: AtomicU32,
@@ -363,7 +362,7 @@ impl Tiled {
             packed: packed_tiles,
             levels,
             full,
-            shown: AtomicU32::new(u32::MAX),
+            shown: AtomicU32::new(0),
             held: AtomicU32::new(0),
             card: AtomicU32::new(0),
             claimed: AtomicU32::new(0),
@@ -657,18 +656,20 @@ impl Tiled {
                 given.packed
             }
         };
-        let shown = (0..self.levels).find(|&level| has(level) && with_tiles(level)).unwrap_or(u32::MAX);
+        let shown = (0..self.levels.min(32)).fold(0, |mask, level| {
+            mask | (u32::from(has(level) && with_tiles(level)) << level)
+        });
         let old = self.shown.swap(shown, Ordering::Relaxed);
         // (Under `given`'s lock: one thread at a time moves a texture in or
         // out of the blank count.)
-        if old == u32::MAX && shown != u32::MAX {
+        if old == 0 && shown != 0 {
             BLANK[0].fetch_sub(1, Ordering::Relaxed);
             BLANK[1].fetch_sub(self.full, Ordering::Relaxed);
-        } else if old != u32::MAX && shown == u32::MAX {
+        } else if old != 0 && shown == 0 {
             BLANK[0].fetch_add(1, Ordering::Relaxed);
             BLANK[1].fetch_add(self.full, Ordering::Relaxed);
         }
-        old != shown
+        if resident_mip_range() { old != shown } else { old.trailing_zeros() != shown.trailing_zeros() }
     }
 
     /// The levels held at the last upload, a bit a level (0 before the
@@ -682,8 +683,12 @@ impl Tiled {
     /// level is both held and given (the views are then as the title made
     /// them, and read zeros).
     pub(crate) fn first_shown(&self) -> Option<u32> {
-        let shown = self.shown.load(Ordering::Relaxed);
-        (shown != u32::MAX).then_some(shown)
+        let shown = self.shown_levels();
+        (shown != 0).then(|| shown.trailing_zeros())
+    }
+
+    pub(crate) fn shown_levels(&self) -> u32 {
+        self.shown.load(Ordering::Relaxed)
     }
 
     /// Whether level `level` has tiles.
@@ -730,11 +735,54 @@ impl Drop for Tiled {
         STATS[0].fetch_sub(1, Ordering::Relaxed);
         STATS[1].fetch_sub(self.full, Ordering::Relaxed);
         STATS[2].fetch_sub(bytes, Ordering::Relaxed);
-        if *self.shown.get_mut() == u32::MAX {
+        if *self.shown.get_mut() == 0 {
             BLANK[0].fetch_sub(1, Ordering::Relaxed);
             BLANK[1].fetch_sub(self.full, Ordering::Relaxed);
         }
     }
+}
+
+pub(crate) fn resident_mip_range() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| std::env::var_os("VICTORY_RESIDENT_MIP_RANGE").is_some_and(|v| v == "1"))
+}
+
+/// Limit a view to its first contiguous run of tile-backed levels. If the
+/// requested range hasn't arrived, a single resident mip can stand in.
+/// The D3D12 minimum LOD is relative to the resource and is preserved.
+pub(crate) fn show_resident(desc: &mut D3D12_SHADER_RESOURCE_VIEW_DESC, shown: u32) -> bool {
+    let (first, levels, min_lod) = match desc.ViewDimension {
+        D3D12_SRV_DIMENSION_TEXTURE2D => {
+            // SAFETY: ViewDimension selects Texture2D.
+            let view = unsafe { &mut desc.Anonymous.Texture2D };
+            (&mut view.MostDetailedMip, &mut view.MipLevels, view.ResourceMinLODClamp)
+        }
+        D3D12_SRV_DIMENSION_TEXTURE2DARRAY => {
+            // SAFETY: ViewDimension selects Texture2DArray.
+            let view = unsafe { &mut desc.Anonymous.Texture2DArray };
+            (&mut view.MostDetailedMip, &mut view.MipLevels, view.ResourceMinLODClamp)
+        }
+        _ => return true,
+    };
+    let minimum = min_lod.floor() as u32;
+    let start = (*first).max(minimum);
+    let available = shown.checked_shr(start).unwrap_or(0);
+    if available == 0 {
+        if shown == 0 || shown.ilog2() < minimum {
+            return false;
+        }
+        *first = shown.ilog2();
+        *levels = 1;
+        return true;
+    }
+    let resident = start + available.trailing_zeros();
+    // Keep the authored start if the run already reaches its minimum LOD.
+    let finer = (shown << (31 - resident)).leading_ones() - 1;
+    let run_start = (*first).max(resident - finer);
+    let run_len = (shown >> run_start).trailing_ones();
+    *levels = (*levels).saturating_sub(run_start - *first).clamp(1, run_len);
+    *first = run_start;
+    true
 }
 
 /// Keeps a two-dimensional shader view (2D or 2D array) from the levels
@@ -1367,7 +1415,7 @@ void look() {
     /// (v) Sample LOD 0 through the adjusted and original views. Level 0
     /// has no tiles. A minimum LOD inside the resident range should select
     /// the same resource level through either view.
-    fn sample_resident_views(rig: &mut Rig, min_lod: f32) -> Option<[u32; 2]> {
+    fn sample_resident_views(rig: &mut Rig, levels: u32, min_lod: f32, clamp_range: bool) -> Option<[u32; 2]> {
         rig.step = "step 5, the view from the first level with tiles";
         let cs = compile(LOOK, s!("look"), s!("cs_5_1")).ok()?;
         let format = DXGI_FORMAT_R8G8B8A8_UNORM;
@@ -1376,8 +1424,8 @@ void look() {
         let (texture, tiled) = rig.reserved(&desc);
         // Every level but the largest; each level's bytes are sixteen
         // times its number plus one.
-        rig.give(&tiled, &texture, from_level(1));
-        assert_eq!(tiled.first_shown(), Some(1));
+        rig.give(&tiled, &texture, levels);
+        assert_eq!(tiled.shown_levels(), levels);
         let upload = rig.filled(&layout, |level| (level as u8 + 1) * 16);
         rig.round_trip(&texture, &layout, Some(&upload));
         // SAFETY: plain object creation; the views are made in a heap
@@ -1418,8 +1466,11 @@ void look() {
                 },
             };
             let mut shown = as_asked;
-            show_from(&mut shown, tiled.first_shown()?, u32::from(LEVELS));
-            assert_eq!(shown.Anonymous.Texture2D.MostDetailedMip, 1);
+            if clamp_range {
+                assert!(show_resident(&mut shown, tiled.shown_levels()));
+            } else {
+                show_from(&mut shown, tiled.first_shown()?, u32::from(LEVELS));
+            }
             let step = rig.device.GetDescriptorHandleIncrementSize(D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV) as usize;
             let mut at = views.GetCPUDescriptorHandleForHeapStart();
             rig.device.CreateShaderResourceView(&texture, Some(&raw const shown), at);
@@ -1549,12 +1600,17 @@ void look() {
         a_level_on_several_ranges(&mut rig);
         a_full_card_keeps_new_levels_waiting(&mut rig);
         a_claim_given_up_is_made_again(&mut rig);
-        for (min_lod, expected) in [(0.0, [32, 0]), (3.0, [64, 64])] {
-            let Some(read) = sample_resident_views(&mut rig, min_lod) else {
-                eprintln!("the view test's shader or objects could not be made; that part was skipped");
-                break;
-            };
-            assert_eq!(read, expected, "resource minimum LOD {min_lod}");
+        for clamp_range in [false, true] {
+            for (min_lod, expected) in [(0.0, [32, 0]), (3.0, [64, 64])] {
+                let Some(read) = sample_resident_views(&mut rig, from_level(1), min_lod, clamp_range) else {
+                    eprintln!("the view test's shader or objects could not be made; that part was skipped");
+                    break;
+                };
+                assert_eq!(read, expected, "resource minimum LOD {min_lod}, range clamp {clamp_range}");
+            }
+        }
+        if let Some(read) = sample_resident_views(&mut rig, (1 << 1) | (1 << 3), 3.0, true) {
+            assert_eq!(read, [64, 64], "minimum LOD selects the resident run after a gap");
         }
         rig.step = "the end";
         rig.check("every step done");
@@ -1580,6 +1636,42 @@ void look() {
         assert_eq!(parse_floor(Some("2048")), 2048 << 10);
         assert_eq!(parse_floor(Some(&(1u64 << 54).to_string())), u64::MAX);
         assert_eq!(parse_floor(Some(&u64::MAX.to_string())), u64::MAX);
+    }
+
+    #[test]
+    fn resident_view_stays_inside_a_contiguous_mip_run() {
+        fn adjusted(first: u32, levels: u32, shown: u32, min_lod: f32) -> Option<(u32, u32)> {
+            let mut desc = D3D12_SHADER_RESOURCE_VIEW_DESC {
+                ViewDimension: D3D12_SRV_DIMENSION_TEXTURE2D,
+                Anonymous: D3D12_SHADER_RESOURCE_VIEW_DESC_0 {
+                    Texture2D: D3D12_TEX2D_SRV {
+                        MostDetailedMip: first,
+                        MipLevels: levels,
+                        ResourceMinLODClamp: min_lod,
+                        ..Default::default()
+                    },
+                },
+                ..Default::default()
+            };
+            if !show_resident(&mut desc, shown) {
+                return None;
+            }
+            // SAFETY: the test constructed a Texture2D view.
+            let view = unsafe { desc.Anonymous.Texture2D };
+            assert_eq!(view.ResourceMinLODClamp, min_lod);
+            Some((view.MostDetailedMip, view.MipLevels))
+        }
+        assert_eq!(adjusted(0, u32::MAX, 0b0110_1101, 0.0), Some((0, 1)));
+        assert_eq!(adjusted(1, u32::MAX, 0b0110_1101, 0.0), Some((2, 2)));
+        assert_eq!(adjusted(3, 5, 0b0110_1101, 0.0), Some((3, 1)));
+        assert_eq!(adjusted(4, 1, 0b0110_1101, 0.0), Some((5, 1)));
+        assert_eq!(adjusted(7, 1, 0b0110_1101, 0.0), Some((6, 1)));
+        assert_eq!(adjusted(0, 12, 0, 0.0), None);
+        assert_eq!(adjusted(0, u32::MAX, 0b0110_1101, 2.5), Some((2, 2)));
+        assert_eq!(adjusted(0, u32::MAX, 0b0110_1101, 5.5), Some((5, 2)));
+        assert_eq!(adjusted(0, u32::MAX, 0b0110_1101, 7.0), None);
+        assert_eq!(adjusted(0, u32::MAX, 0b1110, 3.0), Some((1, 3)));
+        assert_eq!(adjusted(0, u32::MAX, 0b1010, 3.0), Some((3, 1)));
     }
 
     #[test]
@@ -1667,7 +1759,7 @@ void look() {
                 packed: false,
                 runs: Vec::new(),
             }),
-            shown: AtomicU32::new(u32::MAX),
+            shown: AtomicU32::new(0),
             held: AtomicU32::new(0),
             card: AtomicU32::new(0),
             claimed: AtomicU32::new(0),

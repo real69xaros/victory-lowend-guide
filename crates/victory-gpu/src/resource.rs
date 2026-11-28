@@ -1453,7 +1453,11 @@ fn hosted(this: This, make: bool) -> Option<Made> {
             && r.desc.depth_or_array_size == 1
             && r.desc.mip_levels > 1
             && r.desc.sample_count <= 1;
-        if shape_fits && r.host.placed.load(Relaxed) && crate::tiles::wanted() {
+        let drop = drop_levels(&r.desc);
+        if shape_fits && r.host.placed.load(Relaxed) && crate::tiles::wanted()
+            && (drop == 0 || crate::tiles::resident_mip_range())
+            && u32::from(r.desc.mip_levels) - drop > 1
+        {
             let bytes = footprint(&r.desc).map_or(0, |f| f.size);
             let start = r.data() as u64;
             // What the upload can read: a console layout, no XOR mode
@@ -1468,7 +1472,10 @@ fn hosted(this: This, make: bool) -> Option<Made> {
             let cut = reserved
                 .as_ref()
                 .zip(crate::host::host())
-                .and_then(|(t, host)| crate::tiles::Tiled::make(&host.device, t, u32::from(r.desc.mip_levels)));
+                .and_then(|(t, host)| {
+                    // The reserved resource contains only host mips.
+                    crate::tiles::Tiled::make(&host.device, t, u32::from(r.desc.mip_levels) - drop)
+                });
             // (Both or neither: a reserved texture the card will not cut
             // into tiles is dropped here, and the old kind is made below.)
             if cut.is_some() {
@@ -2041,6 +2048,10 @@ pub(crate) fn targets_census() -> [u64; 12] {
 #[cfg(all(windows, feature = "diagnostics"))]
 pub(crate) fn census() -> [u64; 10] {
     const EVERY: u64 = 16;
+    static FORMATS: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    let mut formats = FORMATS
+        .get_or_init(|| std::env::var_os("VICTORY_TEXTURE_FORMATS").is_some_and(|v| v == "1"))
+        .then(std::collections::BTreeMap::<u32, [u64; 2]>::new);
     let mut count = [0u64; 10];
     let mut placed_filled = 0u64;
     let all = textures();
@@ -2054,6 +2065,11 @@ pub(crate) fn census() -> [u64; 10] {
                 count[kind] += 1;
                 count[kind + 1] += host.bytes + twin.as_ref().map_or(0, |t| t.colour.bytes);
                 count[7] += twin.as_ref().map_or(0, |t| t.colour.bytes);
+                if host.filled && let Some(formats) = &mut formats {
+                    let totals = formats.entry(pc_format(r.desc.format)).or_default();
+                    totals[0] += 1;
+                    totals[1] += host.tiled.as_ref().map_or(host.bytes, |t| t.given_bytes());
+                }
                 let placed = r.host.placed.load(std::sync::atomic::Ordering::Relaxed);
                 if placed {
                     count[6] += 1;
@@ -2075,6 +2091,20 @@ pub(crate) fn census() -> [u64; 10] {
                 count[3] += footprint(&r.desc).map_or(0, |f| f.size);
             }
         }
+    }
+    drop(all);
+    if let Some(formats) = formats {
+        let mut block_bytes = 0;
+        let mut uncompressed_bytes = 0;
+        let mut unknown_bytes = 0;
+        for (&format, &[_, bytes]) in &formats {
+            match texture::format(format) {
+                Some(layout) if layout.block == 4 => block_bytes += bytes,
+                Some(_) => uncompressed_bytes += bytes,
+                None => unknown_bytes += bytes,
+            }
+        }
+        tracing::info!(block_bytes, uncompressed_bytes, unknown_bytes, by_dxgi = ?formats, "title-filled texture format census");
     }
     count
 }
@@ -2222,6 +2252,27 @@ fn no_texture(code: HRESULT) -> NoTexture {
     if code == E_OUTOFMEMORY { NoTexture::ForNow } else { NoTexture::Refused }
 }
 
+/// Whether the current driver supports tight allocations for committed
+/// resources. The Windows bindings used here predate this feature query.
+#[cfg(windows)]
+fn tight_textures(device: &windows::Win32::Graphics::Direct3D12::ID3D12Device) -> bool {
+    use windows::Win32::Graphics::Direct3D12::D3D12_FEATURE;
+    const D3D12_FEATURE_TIGHT_ALIGNMENT: D3D12_FEATURE = D3D12_FEATURE(54);
+    static ENABLED: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ENABLED.get_or_init(|| {
+        if std::env::var_os("VICTORY_TIGHT_TEXTURES").is_none_or(|v| v != "1") {
+            return false;
+        }
+        let mut tier = 0i32;
+        // SAFETY: D3D12_FEATURE_DATA_TIGHT_ALIGNMENT contains one enum (i32).
+        let supported = unsafe {
+            device.CheckFeatureSupport(D3D12_FEATURE_TIGHT_ALIGNMENT, (&raw mut tier).cast(), size_of_val(&tier) as u32)
+        }.is_ok() && tier > 0;
+        tracing::info!(supported, tier, "tight host texture allocation");
+        supported
+    })
+}
+
 /// A host texture like the title's: same description, in GPU memory,
 /// without the console's layout and flags.
 #[cfg(windows)]
@@ -2318,20 +2369,20 @@ fn host_texture_as(
             )
         }
     } else {
-        // SAFETY: the description has the host layout (checked size, same
-        // fields); the out pointer is ours.
-        unsafe {
-            host.device.CreateCommittedResource(
-                &heap,
-                D3D12_HEAP_FLAG_NONE,
-                (&raw const d).cast(),
-                D3D12_RESOURCE_STATES(
-                    crate::host::legal_for(d.flags, crate::host::texture_state(state)) as i32,
-                ),
-                // The same layout: format, then color or depth and stencil.
-                clear_value.as_ref().map(|v| std::ptr::from_ref(v).cast()),
-                &mut texture,
-            )
+        let initial = D3D12_RESOURCE_STATES(crate::host::legal_for(d.flags, crate::host::texture_state(state)) as i32);
+        let clear = clear_value.as_ref().map(|v| std::ptr::from_ref(v).cast());
+        let mut create = |desc: &ResourceDesc| {
+            // SAFETY: the description has the host layout and the out pointer is ours.
+            unsafe {
+                host.device.CreateCommittedResource(&heap, D3D12_HEAP_FLAG_NONE, std::ptr::from_ref(desc).cast(), initial, clear, &mut texture)
+            }
+        };
+        if d.dimension == 3 && d.sample_count == 1 && d.flags == 0 && tight_textures(&host.device) {
+            const USE_TIGHT_ALIGNMENT: u32 = 0x400;
+            let tight = ResourceDesc { flags: d.flags | USE_TIGHT_ALIGNMENT, ..d };
+            create(&tight).or_else(|_| create(&d))
+        } else {
+            create(&d)
         }
     };
     if let Err(e) = made {
@@ -2367,8 +2418,8 @@ pub(crate) fn host_tiled(this: This) -> Option<OnDemand> {
 /// copy is made level by level and some level is held and has memory
 /// (`crate::tiles::Tiled::first_shown`).
 #[cfg(windows)]
-pub(crate) fn first_shown(this: This) -> Option<u32> {
-    host_tiled(this)?.tiled()?.first_shown()
+pub(crate) fn shown_levels(this: This) -> Option<u32> {
+    Some(host_tiled(this)?.tiled()?.shown_levels())
 }
 
 /// A host copy made without memory of its own (`crate::tiles`), as a

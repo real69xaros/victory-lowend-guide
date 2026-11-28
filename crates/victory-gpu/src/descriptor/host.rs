@@ -3752,13 +3752,11 @@ fn make(view: &View, at: D3D12_CPU_DESCRIPTOR_HANDLE) -> Option<Kept> {
                 if !fits(texture, desc.as_mut().map(|d| &mut d.Format), false) {
                     return None;
                 }
-                // Levels on demand (`crate::tiles`): a texture made level by
-                // level is shown from the first level that is the title's
-                // and has memory, if the title's view starts before it (a
-                // level without memory reads zeros: a black texture). The
-                // title's own view mostly starts there already.
-                if let Some(first) = crate::resource::first_shown(resource)
-                    && first > 0
+                // A view of a tiled texture starts at an available mip.
+                // Range clamping also excludes any later gap in residency.
+                let clamp_range = crate::tiles::resident_mip_range();
+                if let Some(shown) = crate::resource::shown_levels(resource)
+                    && (clamp_range || (shown != 0 && shown & 1 == 0))
                 {
                     // SAFETY: a live resource.
                     let own = unsafe { texture.GetDesc() };
@@ -3776,7 +3774,15 @@ fn make(view: &View, at: D3D12_CPU_DESCRIPTOR_HANDLE) -> Option<Kept> {
                             },
                         },
                     };
-                    crate::tiles::show_from(desc.get_or_insert(whole), first, u32::from(own.MipLevels));
+                    let srv = desc.get_or_insert(whole);
+                    if clamp_range {
+                        if !crate::tiles::show_resident(srv, shown) {
+                            null_for(view, at);
+                            return Some(Some(texture.clone()));
+                        }
+                    } else {
+                        crate::tiles::show_from(srv, shown.trailing_zeros(), u32::from(own.MipLevels));
+                    }
                 }
                 // SAFETY: a live texture and a slot of our heap.
                 unsafe {
