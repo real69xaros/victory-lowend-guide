@@ -1,4 +1,4 @@
-# One timed VIctory test run (diagnostics build: scripted keys + frame captures), from the
+# One timed VIctory test run (use a diagnostics build for frame captures), from the
 # user's save in the shared folders. Memory is sampled from Windows' GPU counters.
 #   -Name   run folder under C:\vi\runs\vt-<Name>
 #   -Env    extra environment, e.g. @{ VICTORY_LATE_WAIT = '3' }
@@ -10,11 +10,13 @@ param(
   [hashtable]$Env = @{},
   [string]$Exe = 'C:\vi\victory\target\diag\victory.exe',
   [string[]]$Extra = @(),
-  [string]$WorkDir = 'C:\vi\victory'
+  [string]$WorkDir = 'C:\vi\victory',
+  [string]$Game = 'D:\Games\xbox-dump\game_scarlett_master.exe',
+  [string]$RunsDir = 'C:\vi\runs'
 )
-$Out = "C:\vi\runs\vt-$Name"
-Remove-Item -Recurse -Force $Out -ErrorAction SilentlyContinue
-New-Item -ItemType Directory -Force "$Out\frames" | Out-Null
+$Out = Join-Path $RunsDir "vt-$Name"
+if (Test-Path -LiteralPath $Out) { throw "Run already exists: $Out. Use a new -Name." }
+New-Item -ItemType Directory -Force "$Out\frames" -ErrorAction Stop | Out-Null
 $env:VICTORY_CACHE_DIR = 'C:\vi\victory-cache'
 $env:VICTORY_DATA_DIR = 'C:\vi\victory-data'
 $env:VICTORY_DISPLAY_MODE = '1280x720'
@@ -24,7 +26,6 @@ $env:VICTORY_CAPTURE_FRAMES = $Frames
 $env:NO_COLOR = '1'
 foreach ($k in $Env.Keys) { Set-Item "Env:$k" $Env[$k] }
 ($Env.GetEnumerator() | ForEach-Object { "$($_.Key)=$($_.Value)" }) -join ' ' | Out-File -Encoding utf8 "$Out\env.txt"
-$game = 'D:\Games\xbox-dump\game_scarlett_master.exe'
 $p = Start-Process -FilePath $Exe -ArgumentList (@('run', "`"$game`"", '--execute') + $Extra) -WorkingDirectory $WorkDir -RedirectStandardOutput "$Out\stdout.txt" -RedirectStandardError "$Out\log.txt" -PassThru
 $t0 = Get-Date
 "t,private_mb,dedicated_mb,shared_mb" | Out-File -Encoding utf8 "$Out\memory.csv"

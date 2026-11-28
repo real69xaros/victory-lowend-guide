@@ -44,3 +44,27 @@ HAGS1 / LV1 / LV2: after enabling hardware GPU scheduling (LV: Mandy's low-VRAM 
 | LV1 | 4.62 | 218 (314) | 82 | 37 / 86 | 102 | 48 | 3.7 | 3873 / 3368 | 25 |
 | LV2 | 5.43 | 184 (203) | 70 | 30 / 80 | 81 | 42 | 2.5 | 3783 / 3368 | 33 |
 | NOHAGS1 | 6.38 | 157 (188) | 58 | 30 / 80 | 66 | 29 | 1.7 | 3936 / 3368 | 13 |
+
+
+## LowVRAM and Release
+
+Sequential 481-second Series S runs on the RTX 3050 Laptop 4 GB and 16 GB RAM, with HAGS off and separate copies of the same warm cache and save. The release benchmark binary compiled two disabled experimental paths. The public build omits both and retains the same pipeline skip and scripted input changes.
+
+| Preset | Last 40 world samples | Steady median | Late DXGI local | Logged >900 ms | Worst logged |
+|---|---:|---:|---:|---:|---:|
+| Fast + Lowest | 6.23 FPS | 159.1 ms | 3,936 MiB | 18 | 3.830 s |
+| Fast + LowVRAM | 6.24 FPS | 158.1 ms | 3,863 MiB | 13 | 6.171 s |
+| Fast + LowVRAM + Release | 6.40 FPS | 157.4 ms | — | — | — |
+
+| Preset | Late private | Late process dedicated | Late process shared | Peak process shared |
+|---|---:|---:|---:|---:|
+| Fast + LowVRAM | 15,371 MiB | 3,882 MiB | 4,713 MiB | 5,637 MiB |
+| Fast + LowVRAM + Release | 15,005 MiB | 3,838 MiB | 4,160 MiB | 4,184 MiB |
+
+DXGI local is the median of the last 20 logged values. Process-memory columns use Windows GPU Process Memory counters, with late medians from 300 seconds onward. Steady median uses the last 20 periodic samples at 4,000–4,800 draws and below 350 ms. The long-frame count covers explicit log records from 35 to 360 seconds. Release provided periodic frame samples and process counters. Detailed stall traces and matching captures require diagnostics.
+
+The matching diagnostic capture at frame 2,700 showed the window lattice, lighting and props in both runs, with softer posters under LowVRAM. Its worst logged stall lasted longer despite fewer logged stalls over 900 ms. The DXGI budget was 3,368 MiB. Repeat runs and outdoor coverage are still needed.
+
+- A 1,280 MiB texture cap at 720p produced missing surfaces. With LowVRAM at 540p, lowering the cap further to 1,152 MiB saved 25 MiB of late DXGI usage and reached a different room sequence.
+- The DirectStorage staging cap saved 524 MiB of late process shared memory but raised steady frame time from 158.1 to 168.9 ms and raised the count of logged >900 ms frames from 13 to 32. A shared stencil scratch experiment exercised one 1 MiB class and did not reduce whole-process usage.
+- In an earlier 481-second diagnostic pair, the 48 MiB texture staging pool changed the count of logged >900 ms frames from 49 to 31 and steady median from 166.6 to 164.9 ms. Peak process shared memory rose from 4,511 to 4,995 MiB. Use the separate opt-in flag to reproduce this tradeoff. The LowVRAM comparisons used the pool off.

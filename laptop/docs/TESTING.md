@@ -12,6 +12,47 @@
 6. A change of `crates/victory-shader` or of `NAN_SCRUB` / `WAVE_WIDE_ONLY` needs a new shader pre-build into its own cache folder.
 7. Keep a copy of your save for tests; never test on the save you play.
 
+## Reproduce the LowVRAM comparison
+
+Run from the repository root in PowerShell. Use the same save and warm cache as seeds and make separate copies for each run. In this example, the three test directories under the output directory must be new.
+
+```powershell
+$root = (Get-Location).Path
+$build = 'C:\vi\victory-build-dath9'
+$cacheSeed = 'C:\vi\victory-cache-dath2'
+$saveSeed = 'C:\vi\victory-data-dath'
+$game = 'D:\Games\xbox-dump\game_scarlett_master.exe'
+$out = 'C:\vi\lowvram-comparison'
+
+foreach ($case in 'lowest', 'lowvram', 'release') {
+    $profile = if ($case -eq 'release') { 'release' } else { 'diag' }
+    $sample = Join-Path $out $case
+    New-Item -ItemType Directory -Path $sample -ErrorAction Stop | Out-Null
+    Copy-Item -LiteralPath $cacheSeed -Destination "$sample\cache" -Recurse -ErrorAction Stop
+    Copy-Item -LiteralPath $saveSeed -Destination "$sample\data" -Recurse -ErrorAction Stop
+
+    $settings = @{}
+    foreach ($line in Get-Content .\laptop\scripts\beast-env.txt) {
+        if ($line -match '^(VICTORY_[A-Z0-9_]+)=(.*)$') { $settings[$Matches[1]] = $Matches[2] }
+    }
+    $settings.VICTORY_DISPLAY_MODE = '960x540'
+    $settings.VICTORY_TEXTURE_DROP_MIPS = '4'
+    $settings.VICTORY_TEXTURE_BUDGET_MB = if ($case -eq 'lowest') { '1536' } else { '1280' }
+    $settings.VICTORY_SKIP_PIPELINES = (Get-Content .\scripts\rt_off_hashes.txt -Raw).Trim() +
+        ',6f225b641c5b0708,5dc3b25986622949'
+    $settings.VICTORY_CACHE_DIR = "$sample\cache"
+    $settings.VICTORY_DATA_DIR = "$sample\data"
+    $settings.VICTORY_LOG = 'info'
+
+    Get-ChildItem Env:VICTORY_* | ForEach-Object { Remove-Item "Env:$($_.Name)" }
+    .\laptop\scripts\victory-test.ps1 -Name $case -Seconds 480 `
+        -Exe "$build\$profile\victory.exe" -Game $game -RunsDir $out `
+        -Env $settings -Extra @('--console', 'series-s') -WorkDir $root
+}
+```
+
+Inspect each run's `memory.csv` for late process dedicated and shared memory. Use the diagnostic `log.txt` and frame-2,700 captures for the local-budget, stall and image-quality comparisons. The release profile supports the same scripted input and skip list. Compare late gameplay and shared memory with diagnostics and capture the scene separately if you need a release image comparison. Keep HAGS and other Windows settings fixed across all runs. [Measured results](../results/runs.md#lowvram-and-release).
+
 ## Wanted: reports from other machines
 Post the commit, GPU + VRAM, CPU, RAM, Windows build, the switches, and `report.sh` output.
 - **6 GB and 8 GB cards**: `-Fast` with `DROP_MIPS` 2 / 1 / 0 and `TEXTURE_BUDGET_MB` 1536 / 2048 / 3072.

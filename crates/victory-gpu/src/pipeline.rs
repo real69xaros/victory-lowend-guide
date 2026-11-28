@@ -455,6 +455,8 @@ struct Pipeline {
     /// One of the ray-tracing structure builder's ([`Builder`]).
     #[cfg(windows)]
     builder: bool,
+    #[cfg(all(windows, not(feature = "diagnostics")))]
+    skipped: OnceLock<bool>,
 }
 const _: () = assert!(offset_of!(Pipeline, packet) == 0x10);
 
@@ -523,7 +525,7 @@ pub(crate) fn making() -> u64 {
 static DROPS: Mutex<Option<HashMap<String, u64>>> = Mutex::new(None);
 
 /// Shader hashes as printed in the pipeline diagnostics.
-#[cfg(all(windows, feature = "diagnostics"))]
+#[cfg(windows)]
 fn parse_skip_hashes(value: &str) -> Vec<String> {
     value
         .split(',')
@@ -543,16 +545,25 @@ fn parse_skip_hashes(value: &str) -> Vec<String> {
         .collect()
 }
 
-#[cfg(all(windows, feature = "diagnostics"))]
-fn skipped_shader(p: &Pipeline) -> Option<&str> {
+#[cfg(windows)]
+fn skip_hashes() -> &'static std::collections::HashSet<String> {
     // A set, not the list as given: every bind looks its shaders up here, and
     // the ray-tracing skip list holds 1,034 hashes (27 ms a frame of the
     // recording threads, as string compares, in the profile of run DATH3).
     static HASHES: OnceLock<std::collections::HashSet<String>> = OnceLock::new();
-    let hashes = HASHES.get_or_init(|| {
+    HASHES.get_or_init(|| {
         let value = std::env::var("VICTORY_SKIP_PIPELINES").unwrap_or_default();
-        parse_skip_hashes(&value).into_iter().collect()
-    });
+        let hashes: std::collections::HashSet<_> = parse_skip_hashes(&value).into_iter().collect();
+        if !hashes.is_empty() {
+            tracing::info!(count = hashes.len(), "pipeline skip list active");
+        }
+        hashes
+    })
+}
+
+#[cfg(windows)]
+fn skipped_shader(p: &Pipeline) -> Option<&str> {
+    let hashes = skip_hashes();
     if hashes.is_empty() {
         return None;
     }
@@ -562,9 +573,16 @@ fn skipped_shader(p: &Pipeline) -> Option<&str> {
         .map(|shader| shader.hash.as_str())
 }
 
-#[cfg(all(windows, feature = "diagnostics"))]
+#[cfg(windows)]
 pub(crate) fn is_skipped(this: This) -> bool {
-    !this.is_null() && skipped_shader(pipeline(this)).is_some()
+    if this.is_null() {
+        return false;
+    }
+    let p = pipeline(this);
+    #[cfg(feature = "diagnostics")]
+    return skipped_shader(p).is_some();
+    #[cfg(not(feature = "diagnostics"))]
+    *p.skipped.get_or_init(|| skipped_shader(p).is_some())
 }
 
 /// Counts a draw or dispatch of `this` intentionally skipped or dropped
@@ -644,6 +662,8 @@ fn hand_out(
         host,
         #[cfg(windows)]
         builder,
+        #[cfg(all(windows, not(feature = "diagnostics")))]
+        skipped: OnceLock::new(),
         shaders,
         bound: std::sync::atomic::AtomicBool::new(false),
     });

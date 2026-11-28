@@ -38,6 +38,18 @@ What moved the needle, in order (each measured against a control run on the same
 7. **Windows: hardware-accelerated GPU scheduling OFF.** On this laptop (RTX through the Intel display) turning it on cost ~20 %
    (6.4 -> 5.0 fps). Game Mode on and "High performance" GPU for `victory.exe` are fine.
 
+## LowVRAM on the RTX 3050 Laptop 4 GB
+
+`-Fast -LowVRAM` uses 960×540 output, 0.5 render scale, mip drop 4 and a 1,280 MiB texture budget. Add `-Release` to use the optimized executable and its own shader cache.
+
+| 481-second run | Late gameplay | Steady median | DXGI local | Process dedicated | Process shared |
+|---|---:|---:|---:|---:|---:|
+| `-Fast -Lowest` | 6.23 FPS | 159.1 ms | 3,936 MiB | — | — |
+| `-Fast -LowVRAM` | 6.24 FPS | 158.1 ms | 3,863 MiB | 3,882 MiB | 4,713 MiB |
+| `-Fast -LowVRAM -Release` | 6.40 FPS | 157.4 ms | — | 3,838 MiB | 4,160 MiB |
+
+The matched diagnostic screenshots kept the window mesh, props and lighting, with softer posters. Release used 553 MiB less shared GPU memory in the late samples, with a small frame-time improvement. The Release run had no matching capture or detailed stall trace. Each setting had one run in an indoor scene. See the [benchmark details](laptop/results/runs.md#lowvram-and-release) and [reproduction steps](laptop/docs/TESTING.md#reproduce-the-lowvram-comparison).
+
 ## Where the time goes (one 156 ms frame)
 - CPU preparing ~55 ms: copying the game's changed memory to the card (~30 ms for ~80 MB; the Xbox has one shared memory, a PC does not),
   ~4,500 checks a frame of memory that did not change (~16 ms), translating 2,600-6,000 draws.
@@ -49,18 +61,35 @@ What moved the needle, in order (each measured against a control run on the same
   (one measured frame: 6.9 s, 2.3 GB, 1.4 million page faults, card idle). Not solved yet.
 
 ## Using it
-1. Build this repository (Rust per `rust-toolchain.toml`, MSVC):
-   `cargo build --profile diag -p victory --features diagnostics --target-dir ..\victory-build-dath9`
-2. Pre-build the shader cache **with the same values the game runs with** (they are part of the cache key):
-   `VICTORY_NAN_SCRUB=1`, `VICTORY_WAVE_WIDE_ONLY=...` (see `laptop/scripts/play-victory.ps1`), then
-   `victory.exe translate <the dump's shaders .rpf> --pipelines --jobs 10` (~35-40 min).
-3. Edit the paths at the top of `laptop/scripts/play-victory.ps1` (written for `C:\vi\...` and `D:\Games\xbox-dump`) and run
-   `powershell -ExecutionPolicy Bypass -File laptop\scripts\play-victory.ps1 -Fast` (or `-Fast -Lowest`: 960x540 output and
-   the smallest textures, +4-7 % fps, softer).
+1. Build in an x64 MSVC developer shell with the Rust version in `rust-toolchain.toml`.
+
+   ```powershell
+   cargo build --locked --profile diag -p victory --features diagnostics --target-dir C:\vi\victory-build-dath9
+   cargo build --locked --release -p victory --target-dir C:\vi\victory-build-dath9
+   ```
+
+   Build only the profiles you plan to use. The [GitHub release](https://github.com/real69xaros/victory-lowend-guide/releases/latest) also provides the Windows x64 Release executable. Extract it into the `release` subdirectory of your chosen `-FastBuildDir`.
+2. Pre-build the shader cache with the same settings used for play. Run this from the repository root and choose the `diag` or `release` executable and cache directory for your preset.
+
+   ```powershell
+   $env:VICTORY_NAN_SCRUB = '1'
+   $env:VICTORY_WAVE_WIDE_ONLY = '369cbe906ea72764,2cc4c197ee29e291,6f225b641c5b0708,2da4beb386509b77,02384a60fda6f2d0'
+   $env:VICTORY_CACHE_DIR = 'C:\vi\victory-cache-dath-release'
+   & 'C:\vi\victory-build-dath9\release\victory.exe' translate 'D:\Games\xbox-dump\path\to\shaders.rpf' --pipelines --jobs 10
+   ```
+
+   Use `C:\vi\victory-cache-dath2` for the diagnostic profiles. The first pre-build took about 35–40 minutes on this laptop.
+3. Start the desired preset from the repository root.
+
+   ```powershell
+   .\laptop\scripts\play-victory.ps1 -Fast -LowVRAM -Release -Game 'D:\Games\xbox-dump\game_scarlett_master.exe'
+   ```
+
+   Use `-Fast` alone for the 720p diagnostic preset or `-Fast -LowVRAM` for diagnostic captures. The launcher accepts custom paths through `-FastBuildDir`, `-DiagCache`, `-ReleaseCache`, `-SaveSource`, `-FastData`, `-RunsDir` and `-WorkDir`. It copies an existing save directory from `-SaveSource` on first use. For a fresh start, leave that source absent. Both Fast profiles use the same Fast save directory.
 
 ## Files
 - `laptop/scripts/play-victory.ps1`: the launcher; `-Fast` is the measured setup.
-- `laptop/scripts/victory-test.ps1`: one timed run with scripted keys and frame captures (diagnostics build).
+- `laptop/scripts/victory-test.ps1`: one timed run with scripted keys and GPU-memory sampling. Diagnostics also supports frame captures.
 - `laptop/scripts/run-tests.ps1`: several runs in a row, each with its own switches and build.
 - `laptop/scripts/move.ps1`: a walking test (W held for ~5 minutes with turns).
 - `laptop/scripts/report.sh`: `bash report.sh RUN1 RUN2`: fps, frame parts, cutscenes, texture queue, card memory, RAM, warnings.

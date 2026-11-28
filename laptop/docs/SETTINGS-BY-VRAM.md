@@ -5,7 +5,9 @@ Test on your machine with `scripts/run-tests.ps1` before you trust a row. Switch
 key: change them only together with a new pre-build.
 
 ## 4 GB card (RTX 3050 / 3050 Ti laptop, GTX 1650...), 16 GB RAM: measured
-Use `-Fast` as it is:
+Use `-Fast` for 720p or `-Fast -LowVRAM` to reduce GPU-local use. The latter uses the same 960×540 and mip-drop settings as `-Lowest` with a 1,280 MiB texture cap. `-Fast -LowVRAM -Release` also reduced shared GPU memory in the single 481-second run. The diagnostic LowVRAM run still exceeded the 3,368 MiB DXGI budget. [Benchmarks](../results/runs.md#lowvram-and-release).
+
+The default Fast settings are:
 - `VICTORY_RENDER_SCALE=0.5`, output `1280x720` (`-Lowest`: `960x540`).
 - `VICTORY_TEXTURE_BUDGET_MB=1536`, `VICTORY_TEXTURE_DROP_MIPS=2` (`-Lowest`: `4`).
 - `VICTORY_LEVELS_ON_DEMAND=1` (0 made it worse here).

@@ -23,29 +23,56 @@
 #                   one at a time (runs\overnight-results.txt): 6.21 and 6.22 fps in two 12-minute runs
 #                   (G19: 3.06-3.15), frames 152-185 ms, ~160-570 textures waiting, faces drawn,
 #                   water volumetrics built, no haze; watchdog pause, pool fix and water copy-back in.
-param([ValidateSet('Low', 'Medium', 'Full')][string]$Quality = 'Low', [switch]$SeriesX, [switch]$FullRes, [switch]$Sharp, [switch]$Fast, [switch]$Lowest)
+#   -Fast -LowVRAM 960x540 output, half-scale rendering, mip drop 4 and a 1280 MiB texture budget.
+#   -Release       With -Fast -LowVRAM, use the release executable and a separate shader cache.
+#   -TexturePool   With -Fast, reuse up to 48 MiB of idle texture staging buffers.
+[CmdletBinding()]
+param(
+  [ValidateSet('Low', 'Medium', 'Full')][string]$Quality = 'Low',
+  [switch]$SeriesX, [switch]$FullRes, [switch]$Sharp, [switch]$Fast, [switch]$Lowest,
+  [switch]$LowVRAM, [switch]$Release, [switch]$TexturePool,
+  [string]$Game = 'D:\Games\xbox-dump\game_scarlett_master.exe',
+  [string]$FastBuildDir = 'C:\vi\victory-build-dath9',
+  [string]$SaveSource = 'C:\vi\victory-data',
+  [string]$FastData = 'C:\vi\victory-data-dath',
+  [string]$DiagCache = 'C:\vi\victory-cache-dath2',
+  [string]$ReleaseCache = 'C:\vi\victory-cache-dath-release',
+  [string]$RunsDir = 'C:\vi\runs',
+  [string]$WorkDir = (Join-Path $PSScriptRoot '..\..')
+)
+if (($LowVRAM -or $TexturePool) -and !$Fast) { throw '-LowVRAM and -TexturePool require -Fast.' }
+if ($Release -and (!$Fast -or !$LowVRAM)) { throw '-Release requires -Fast -LowVRAM.' }
 if ($Fast) {
-  # its own copy of the saves: this tree's save code never touches the ones the normal launch uses
-  $data = 'C:\vi\victory-data-dath'
-  if (-not (Test-Path $data)) { Copy-Item 'C:\vi\victory-data' $data -Recurse }
-  $run = "C:\vi\runs\victory-$(Get-Date -Format 'yyyyMMdd-HHmmss')-Fast"
-  New-Item -ItemType Directory -Force $run | Out-Null
+  $smallOutput = $Lowest -or $LowVRAM
+  $profile = if ($Release) { 'release' } else { 'diag' }
+  $exe = Join-Path $FastBuildDir "$profile\victory.exe"
+  $cache = if ($Release) { $ReleaseCache } else { $DiagCache }
+  foreach ($path in @($exe, $Game)) {
+    if (!(Test-Path -LiteralPath $path -PathType Leaf)) { throw "File not found: $path" }
+  }
+  $exe = (Resolve-Path -LiteralPath $exe).Path
+  $Game = (Resolve-Path -LiteralPath $Game).Path
+  if (!(Test-Path -LiteralPath $FastData) -and (Test-Path -LiteralPath $SaveSource -PathType Container)) {
+    Copy-Item -LiteralPath $SaveSource -Destination $FastData -Recurse -ErrorAction Stop
+  }
+  $run = Join-Path $RunsDir "victory-$(Get-Date -Format 'yyyyMMdd-HHmmss')-Fast"
+  New-Item -ItemType Directory -Force $run -ErrorAction Stop | Out-Null
   Get-ChildItem Env:VICTORY_* | ForEach-Object { Remove-Item "Env:$($_.Name)" }
   $s = @{
     VICTORY_LEVELS_ON_DEMAND = '1'; VICTORY_ASYNC_SUBMIT = '1'; VICTORY_QUEUE2 = '1'; VICTORY_INDIRECT_WINDOW = '1'
     VICTORY_TEXTURE_NO_WAIT = '1'; VICTORY_MERGE_GAP = '64'; VICTORY_MERGE_RUNS = '4096'; VICTORY_STAGING_POOL = '0'
     VICTORY_COPY_PLAIN = '1'; VICTORY_JOIN_PARTS = '1'; VICTORY_BACK_OWN_VIEW = '1'; VICTORY_INDIRECT_GATHER = '1'
-    VICTORY_CARD_REHASH_RUNS = '1'; VICTORY_TEXTURE_BUDGET_MB = '1536'
+    VICTORY_CARD_REHASH_RUNS = '1'; VICTORY_TEXTURE_BUDGET_MB = $(if ($LowVRAM) { '1280' } else { '1536' })
     VICTORY_BLEND_INT_OFF = '1'; VICTORY_BVH_NO_HIT = '1'; VICTORY_WAVE_LDS_LOOSE = '0'
     VICTORY_AMBIENT = '1.2'; VICTORY_AMBIENT_AIR = '1.0'; VICTORY_PIPELINE_WAIT_MS = '10000'; VICTORY_BAKE_SOURCES = 'full'
-    VICTORY_RENDER_SCALE = '0.5'; VICTORY_DISPLAY_MODE = $(if ($Lowest) { '960x540' } else { '1280x720' })   # -Lowest: LOW1 6.45 vs 6.20 fps
+    VICTORY_RENDER_SCALE = '0.5'; VICTORY_DISPLAY_MODE = $(if ($smallOutput) { '960x540' } else { '1280x720' })   # -Lowest: LOW1 6.45 vs 6.20 fps
     # what the ocean height map's shaders write copied back to the game: boats float
     VICTORY_TEXTURE_BACK = '1'
     # the game's hang watchdog paused, two object pools enlarged (byte-checked; ported from the G line)
     VICTORY_HOLD = '71B6330:1'; VICTORY_PATCH = '5AD8E60:E8DB605FFF:B800000100,5ABB240:E8FB3C61FF:B800000100'
-    VICTORY_SKIP_PIPELINES = (Get-Content 'C:\vi\victory-dath\scripts\rt_off_hashes.txt' -Raw).Trim() + ',6f225b641c5b0708,5dc3b25986622949'   # VOL1 27 Nov: volumetrics off, 5.50 -> 6.25 fps
+    VICTORY_SKIP_PIPELINES = (Get-Content -LiteralPath (Join-Path $PSScriptRoot '..\..\scripts\rt_off_hashes.txt') -Raw -ErrorAction Stop).Trim() + ',6f225b641c5b0708,5dc3b25986622949'   # VOL1 27 Nov: volumetrics off, 5.50 -> 6.25 fps
     # part of the shader cache key (the cache was pre-built with these exact values)
-    VICTORY_NAN_SCRUB = '1'; VICTORY_WIDE_MERGE = '1'; VICTORY_TEXTURE_DROP_MIPS = $(if ($Lowest) { '4' } else { '2' })   # DROP2: textures fit, rooms lit; -Lowest: DROP4 (6.38 fps, card -200 MB, blurrier)
+    VICTORY_NAN_SCRUB = '1'; VICTORY_WIDE_MERGE = '1'; VICTORY_TEXTURE_DROP_MIPS = $(if ($smallOutput) { '4' } else { '2' })   # DROP2: textures fit, rooms lit; -Lowest: DROP4 (6.38 fps, card -200 MB, blurrier)
     VICTORY_WAVE_WIDE_ONLY = '369cbe906ea72764,2cc4c197ee29e291,6f225b641c5b0708,2da4beb386509b77,02384a60fda6f2d0'
     # kept by the overnight test, in order
     VICTORY_WINDOW_REUSE = '1'; VICTORY_HEAP_LOCKS = '1'; VICTORY_HEAP_WORKER = '1'; VICTORY_LOOKUP_CACHE = '1'
@@ -53,12 +80,15 @@ if ($Fast) {
     VICTORY_VIEW_KNOWN = '1'; VICTORY_DIRTY_4K = '1'; VICTORY_UNWATCHED_FRAMES = '2'
     VICTORY_TEXTURE_ROOM_PERCENT = '94'; VICTORY_TEXTURE_CATCHUP = '1'; VICTORY_TEXTURE_STAGE_MS = '180'
     VICTORY_HEAP_PASS_MARKED = '1'
-    VICTORY_CACHE_DIR = 'C:\vi\victory-cache-dath2'; VICTORY_DATA_DIR = $data; NO_COLOR = '1'
+    VICTORY_CACHE_DIR = [IO.Path]::GetFullPath($cache); VICTORY_DATA_DIR = [IO.Path]::GetFullPath($FastData); NO_COLOR = '1'
+  }
+  if ($TexturePool) {
+    $s.VICTORY_STAGING_POOL = '1'
+    $s.VICTORY_STAGING_POOL_MB = '48'
   }
   foreach ($k in $s.Keys) { Set-Item "Env:$k" $s[$k] }
-  Set-Location 'C:\vi\victory'
-  $argv = @('run', '"D:\Games\xbox-dump\game_scarlett_master.exe"', '--execute', '--console', 'series-s')
-  $p = Start-Process -FilePath 'C:\vi\victory-build-dath9\diag\victory.exe' -ArgumentList $argv -NoNewWindow -PassThru -RedirectStandardError "$run\log.txt"
+  $argv = @('run', ('"{0}"' -f $Game), '--execute', '--console', 'series-s')
+  $p = Start-Process -FilePath $exe -ArgumentList $argv -WorkingDirectory $WorkDir -NoNewWindow -PassThru -RedirectStandardError "$run\log.txt" -ErrorAction Stop
   # The game ahead of background apps for CPU time (AboveNormal, not High: High starves Windows' own input/audio)
   try { $p.PriorityClass = 'AboveNormal' } catch {}
   $p.WaitForExit()
@@ -129,7 +159,7 @@ $run = "C:\vi\runs\victory-$(Get-Date -Format 'yyyyMMdd-HHmmss')-$Quality$(if ($
 New-Item -ItemType Directory -Force $run | Out-Null
 Set-Location 'C:\vi\victory'   # victory.toml (the game's path) is read from here
 $env:NO_COLOR = '1'
-$argv = @('run', '"D:\Games\xbox-dump\game_scarlett_master.exe"', '--execute') + $console
+$argv = @('run', ('"{0}"' -f $Game), '--execute') + $console
 # The newest build that tested good (run P, branch good-G3: G2 + remap fix #606, #615, and
 # VICTORY_TEXTURE_DROP_MIPS from #610, off here). Earlier good builds, newest first:
 # C:\vi\victory-build-g2\release\victory.exe (run N)
