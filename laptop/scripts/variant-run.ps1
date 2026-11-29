@@ -1,7 +1,7 @@
 # One measured -Fast diagnostic run of a given exe with extra env, fresh cache/save copies.
 #   & variant-run.ps1 -Name fg2 -Exe C:\...\victory.exe -Set @{ VICTORY_VI_FRAMEGEN='1' } -Seconds 181
 param([Parameter(Mandatory)][string]$Name, [string]$Exe = 'C:\vi\victory-build-dath9\diag\victory.exe',
-      [hashtable]$Set = @{}, [int]$Seconds = 181)
+      [hashtable]$Set = @{}, [int]$Seconds = 181, [string]$Keys, [string]$Frames)
 $ErrorActionPreference = 'Stop'
 for ($i = 0; $i -lt 60 -and (Get-Process victory -ErrorAction SilentlyContinue); $i++) { Start-Sleep -Seconds 1 }
 if (Get-Process victory, cargo, rustc -ErrorAction SilentlyContinue) { throw 'Game or build active' }
@@ -24,7 +24,10 @@ $envSet.VICTORY_CACHE_DIR = "$base\cache"
 $envSet.VICTORY_DATA_DIR = "$base\data"
 Get-ChildItem Env:VICTORY_* | ForEach-Object { Remove-Item "Env:$($_.Name)" }
 Write-Output "Run $name for $Seconds s"
-& "$code\runs\victory-test.ps1" -Name $name -Seconds $Seconds -Exe $Exe -Env $envSet -Extra @('--console', 'series-s') -WorkDir "$code\victory"
+$extraArgs = @{}
+if ($Keys) { $extraArgs.Keys = $Keys }
+if ($Frames) { $extraArgs.Frames = $Frames }
+& "$code\runs\victory-test.ps1" -Name $name -Seconds $Seconds -Exe $Exe -Env $envSet -Extra @('--console', 'series-s') -WorkDir "$code\victory" @extraArgs
 Get-Process victory -ErrorAction SilentlyContinue | Stop-Process -Force
 Start-Sleep -Seconds 5
 Remove-Item -Recurse -Force $base -ErrorAction SilentlyContinue

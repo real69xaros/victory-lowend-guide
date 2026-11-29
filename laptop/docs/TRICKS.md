@@ -109,5 +109,5 @@ Status: **kept** (in the preset or a launcher switch worth using), **opt-in** (w
 | 84 | VIctory-LITE other switches (idle trims, CARD_AWAKE, LIBRARY_IDLE_MS, ...) | not ported | code review: idle memory only, or no effect as written; LITE's fps came from the bvh_skinning/light-probe skips |
 | 85 | Shader names in the log (`VICTORY_SHADER_NAMES=1`) | kept (diagnostic) | maps the card meter's hashes to names; table in `laptop/results/shader-names-1.0.2.1.txt` |
 | 86 | Skip screen-probe BVH traces + ray-request evaluation | dropped | title lists unchanged (~105 ms), flicker seen by the player |
-| 87 | Skip Primary probe ShadeVerify + SpatialFilter | inconclusive | title lists 73-95 vs 103-105 ms in some samples, capture fine, run under RAM pressure; repeat |
+| 87 | Skip Primary probe ShadeVerify + SpatialFilter | dropped | repeated with a matched control (9 GB free): title lists 87-103 vs 73-100 ms, 156 vs 160 ms a frame: noise |
 | 88 | Cheaper wave64 -> wave32 lowering | not needed | of the 26 heaviest shaders, 25 translate straight to wave32 and one takes the exact "without skips" form; the wave-wide (barrier) form is used by 5 programs, none hot |
