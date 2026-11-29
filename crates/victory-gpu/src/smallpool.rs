@@ -102,12 +102,13 @@ fn reclaim(pool: &mut Pool) {
             i += 1;
         }
     }
-    // Empty heaps beyond two spare go back to the card.
-    let mut spare = 0;
+    // Empty heaps beyond one spare of each size go back to the card.
+    let mut spare = [0u32; 32];
     for slot in &mut pool.heaps {
-        if slot.as_ref().is_some_and(|h| h.free == HEAP_PAGES as u32 - HEAP_PAGES as u32 % h.class) {
-            spare += 1;
-            if spare > 2 {
+        if let Some(class) = slot.as_ref().filter(|h| h.free == HEAP_PAGES as u32 - HEAP_PAGES as u32 % h.class).map(|h| h.class) {
+            let spare = &mut spare[class.trailing_zeros() as usize];
+            *spare += 1;
+            if *spare > 1 {
                 *slot = None;
                 COUNTS[4].fetch_sub(1, Ordering::Relaxed);
             }
@@ -131,17 +132,24 @@ pub(crate) fn place(
         COUNTS[3].fetch_add(1, Ordering::Relaxed);
         return None;
     }
-    let n = info.SizeInBytes.div_ceil(PAGE) as u32;
+    // Power-of-two size classes (1, 2, 4, 8, 16 pages): sixteen classes left 96 heaps (384 MiB)
+    // for 181 MiB of textures, each class with its own half-filled heaps.
+    let n = (info.SizeInBytes.div_ceil(PAGE) as u32).next_power_of_two();
     let (index, first, heap) = {
         let mut pool = pool();
         if !pool.pending.is_empty() {
             reclaim(&mut pool);
         }
+        // The fullest heap of the class with a free slot: sparse heaps drain and go back to the
+        // card (first fit by index kept slots scattered over every heap: 102 heaps, 408 MiB, for
+        // 235 MiB of textures after five minutes).
         let found = pool
             .heaps
             .iter()
             .enumerate()
-            .find_map(|(i, h)| h.as_ref().filter(|h| h.class == n && h.free >= n).and_then(|h| h.find_slot(n)).map(|first| (i, first)));
+            .filter_map(|(i, h)| h.as_ref().filter(|h| h.class == n && h.free >= n).map(|h| (i, h.free)))
+            .min_by_key(|&(_, free)| free)
+            .and_then(|(i, _)| pool.heaps[i].as_ref().and_then(|h| h.find_slot(n)).map(|first| (i, first)));
         let (index, first) = match found {
             Some(found) => found,
             None => {
@@ -200,7 +208,10 @@ pub(crate) fn place(
     let placed = COUNTS[0].fetch_add(1, Ordering::Relaxed) + 1;
     COUNTS[1].fetch_add(u64::from(n) * PAGE, Ordering::Relaxed);
     COUNTS[2].fetch_add(would, Ordering::Relaxed);
-    if placed.is_power_of_two() && placed >= 256 {
+    static LOGGED: AtomicU64 = AtomicU64::new(0);
+    let now = crate::host::now_ms();
+    let last = LOGGED.load(Ordering::Relaxed);
+    if (placed.is_power_of_two() && placed >= 256) || (now.saturating_sub(last) >= 30_000 && LOGGED.compare_exchange(last, now, Ordering::Relaxed, Ordering::Relaxed).is_ok()) {
         log();
     }
     Some(texture)
@@ -216,6 +227,7 @@ pub(crate) fn log() {
         refused = COUNTS[3].load(Ordering::Relaxed),
         heaps = COUNTS[4].load(Ordering::Relaxed),
         heaps_mib = COUNTS[4].load(Ordering::Relaxed) * HEAP_BYTES / 1048576,
+        pending = pool().pending.len(),
         "small textures placed 4 KiB-aligned (since the start)"
     );
 }

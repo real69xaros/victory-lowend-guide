@@ -1,0 +1,90 @@
+# VRAM, fps and picture tricks: tested, kept, dropped, next
+
+Machine: RTX 3050 Laptop 4 GB (D3D12 budget about 3.37 GB), i5-12450H, 16 GB RAM, Series S profile.
+Status: **kept** (in the preset or a launcher switch worth using), **opt-in** (works, trade-off), **dropped** (tested, lost),
+**next** (not tested yet), **n/a** (does not apply here). Numbers are from `laptop/results/runs.md`.
+
+## VRAM
+
+| # | Trick | Status | Evidence / why |
+|---|---|---|---|
+| 1 | 4 KiB placement of small textures in shared heaps (`-SmallTextures`) | opt-in, likely kept | 512 -> 179 MiB for 8,192 textures; card 4,234 -> 3,954 MB |
+| 2 | Power-of-two size classes, fullest heap first | kept | 16 classes: 384 MiB of heaps for 181 MiB; pow2: 244 MiB for 233 MiB |
+| 3 | Lower texture budget once small textures are placed (1,536 -> 1,280 MB) | dropped | 52 'no room' waits, slow loading, more flicker |
+| 4 | Residency priority 1: targets high, sampled textures low (`-Residency 1`) | opt-in | shared memory -1 GB, worst stall 7.6 -> 2.2 s, but a 1-2 fps stretch |
+| 5 | Residency priority 2: targets high only (`-Residency 2`) | opt-in | peak shared 5,376 -> 4,676 MB, fps not better |
+| 6 | Drop top mip levels (`TEXTURE_DROP_MIPS=2`) | kept | textures fit, rooms lit |
+| 7 | Drop 4 levels (`-Lowest` / `-LowVRAM`) | opt-in | about 200 MB less, blurrier |
+| 8 | Drop 1 or 3 levels | dropped | 1: does not fit; 3: textures fail |
+| 9 | Texture budget 1 GB without small textures | dropped | missing surfaces |
+| 10 | 960x540 output (`-LowVRAM`) | opt-in | 3,863 MiB, fewer long frames |
+| 11 | Render scale 0.625 | dropped | missing outdoor surfaces, 12.9 s stall |
+| 12 | Texture keep window (`TEXTURE_KEEP_MS`) | kept | no white arms or red faces while streaming |
+| 13 | Resident mip range clamp (`-ResidentMips`) | opt-in | DXGI 4,053 -> 3,858 MiB, same fps |
+| 14 | Staging buffer pool (`-TexturePool`) | opt-in | fewer long frames, +484 MiB shared |
+| 15 | Card buffers 512 MB | dropped | copy-back 27 -> 56 ms |
+| 16 | Stencil scratch sharing | dropped | process VRAM rose |
+| 17 | DirectStorage full staging accounting | dropped | slower steady frames |
+| 18 | Tight committed alignment (driver feature) | n/a | the 3050 driver refuses it for committed resources |
+| 19 | Runtime BC compression of the 327 MiB of plain textures | next | yuzu-style; small gains reported, GPU cost |
+| 20 | Depth twins sharing scratch (Marvisak #2162, about 325 MB) | next | check whether this tree already has it |
+| 21 | Evict rebuildable textures (Marvisak #3848) | next | large patch |
+| 22 | No full mip chain for committed fallbacks (cool_fox PR #164) | next | small to medium patch |
+| 23 | Skin bakes allowed to 95% of the budget (monte-alt/vesper 23d3cc21) | next | black skin when over budget |
+
+## RAM
+
+| # | Trick | Status | Evidence / why |
+|---|---|---|---|
+| 24 | Close Discord, browsers and other apps before playing | kept | about 3 GB back; 0.6 GB free caused paging stalls when turning |
+| 25 | Fixed 40 GB page file | kept | no out-of-memory |
+| 26 | Lazy commit (Marvisak #3438) | dropped | saves commit charge, not RAM in use |
+| 27 | In-place copies (`INPLACE`) | dropped | no RAM saved |
+| 28 | WDDM shared memory trims (VIctory-LITE) | next | 1.0-1.3 GB claimed, no paired runs |
+
+## fps and frame time
+
+| # | Trick | Status | Evidence / why |
+|---|---|---|---|
+| 29 | Half render scale (0.5) | kept | GPU 205 -> 68 ms |
+| 30 | Ray-traced passes and volumetrics skipped | kept | 5.50 -> 6.25 fps |
+| 31 | Parallel copy-back merge (`WIDE_MERGE`) | kept | 6.42 fps, copy-back 33 -> 27 ms |
+| 32 | Heap locks, worker, lookup cache and the rest of the overnight set | kept | |
+| 33 | Bounded texture queue | kept | queue 2.8 -> 1.4 ms |
+| 34 | Write-watch lookup index | kept | 6.4 -> 1.0 ms per 100k lookups |
+| 35 | Copy batching (`-CopyBatch`) | opt-in | no measured gain yet |
+| 36 | Hardware GPU scheduling off | kept | 4.97 (on) vs 6.38 fps (off) |
+| 37 | Release build (skip list works there in this tree) | in test | Dathinel #42: 8.7 -> 9.6-10.4 fps on the same GPU, stationary |
+| 38 | Title LOD switches (Marvisak #3817) | next | RTX 3060 6 GB: 8.8 -> 10.5 fps |
+| 39 | 40 `bvh_skinning` passes skipped (VIctory-LITE v5), light-probe skips left out | in test | GPU 184.8 -> 144.4 ms claimed on a GTX 1650 |
+| 40 | Frame generation 2x (`-FrameGen`) | dropped here | GPU 111 -> 418 ms at the 1080p swap chain |
+| 41 | Frame generation at a lower internal size | next | would cut the 1080p cost |
+| 42 | Light-probe skips (Dathinel #37) | dropped | black surfaces |
+| 43 | Heat-haze skip | dropped | no gain |
+| 44 | Decal defrag left out (cold-project-vi) | n/a | NVIDIA already refuses that pipeline here |
+| 45 | `LIGHT_REFRESH`, `ASYNC_PRESENT`, `PARALLEL_REFRESH`, `WIDE_COPY`, `WIDE_THREADS=6`, `HELPER_PRIORITY`, `MASKED_PATCH`, `SECTION_MB` | dropped | each lost in its own run |
+| 46 | Card memory compares kept on the card (`CARD_BUFFERS_MIN_KB=64`) | next, risky | +64 KiB per copy at 4.1/3.3 GB |
+
+## Picture: milky look, rainbow skin, flicker
+
+| # | Trick | Status | Evidence / why |
+|---|---|---|---|
+| 47 | Ambient stand-in 1.2, air cap 1.0 | kept | less milky than defaults |
+| 48 | Near-air cap bounded by the surface seen (trustno1 #1930) | kept, always on | player: sharper, less milky |
+| 49 | NaN/inf froxels zeroed (Dathinel b36adb7f) | kept, always on | black and white patches in the air |
+| 50 | Room light settles by the clock (`-AmbientSettle`) | kept in the preset set | fog cap lagged 4-6 s at 5 fps |
+| 51 | Ray-marched in-scatter held to room light (Dathinel #15, `AMBIENT_MARCH`) | next | veil 7/10 -> 0/3 runs on a 3050 4 GB; needs a hand port |
+| 52 | CAS sharpening of the game plane (`-Sharpen 0.5`) | kept in the preset set | player: sharper |
+| 53 | Black point (`-Dehaze 0.03`) | kept in the preset set | lifted shadows look milky |
+| 54 | `TEXTURE_NO_WAIT=0` | dropped | textures 213 ms a frame, a 10.2 s stall |
+| 55 | Uploads kept off card copies (Xeltax `COPY_DEST_KEEP`) | next | shirt clean 4/4 vs 2-3/9 |
+| 56 | cold-project-vi 62bba055 | n/a | upload buffer reuse, not zeroing |
+| 57 | Zero-byte constant views not read as 256 bytes of garbage (619b2dc5) | n/a | already in this tree |
+| 58 | Indirect records over budget held steady (cool-fox-12gb `INDIRECT_REST`) | next | flicker |
+| 59 | Shared shader memory initialised (edsuuu `LDS_INIT_HOIST`) | next | flicker |
+| 60 | Periodic recheck of index-picked textures | dropped for now | inconclusive A/B |
+| 61 | Upload guard: uploads re-checked at submission under a D3D12 predicate (`-UploadGuard`) | kept in the preset set | 32+ late uploads over host-written textures skipped per 5 min; best fps of batch 3 (4.99) |
+| 62 | Upload overlap tracing (`-TraceUploadOverlaps`) | opt-in | diagnostics only |
+| 63 | Haze from refused permlane shaders (neverlone f2869bec) | n/a | those three shaders are made here |
+| 64 | Faster texture queue (384 MB / 250 ms a frame) | dropped | GPU 147 ms, frames to 580 ms, loading not faster (game copies are the limit) |
+| 65 | Textures shown empty for want of room, as a flicker metric | kept | control 1,144 on average, 0 with small textures |

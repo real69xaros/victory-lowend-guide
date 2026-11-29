@@ -662,6 +662,71 @@ pub(crate) fn placed_in_host_written(address: u64, desc: &[u32; 14]) {
 /// Whether the host GPU wrote `resource` by a copy or resolve
 /// ([`host_written`]): its host copy cannot be made again from title
 /// memory.
+/// Uploads from title memory under a predicate decided at submission (`VICTORY_UPLOAD_GUARD=1`,
+/// off by default). An upload is recorded into a list after a check that the host has not written
+/// the texture; lists are recorded on several threads, so a copy or bake into it (the title's
+/// decoration bake copying a character's baked skin) may be recorded after that check and reach
+/// the queue first. The upload then copied title memory the console never filled over the host's
+/// contents, and nothing uploads a host-written texture again: a face of coloured specks or blue
+/// for a whole scene. The check is made again when the list is submitted (as
+/// trustno1-coder/VIctory-NVIDIA 3f6ba011 and e530c003 do for their prelude uploads), and a
+/// predicate set to 1 there skips the copies. `VICTORY_TRACE_UPLOAD_OVERLAPS=1` found 20 such
+/// overlaps in a 121 s run.
+struct UploadGuard {
+    buffer: ID3D12Resource,
+    mapped: usize,
+    next: std::sync::atomic::AtomicU64,
+}
+
+// SAFETY: D3D12 objects are free-threaded; the mapping stays for the process.
+unsafe impl Send for UploadGuard {}
+// SAFETY: as above.
+unsafe impl Sync for UploadGuard {}
+
+/// Predicate slots, used in turn.
+const GUARD_SLOTS: u64 = 65_536;
+
+/// Uploads left out at submission by [`upload_guard`].
+static GUARDED: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+fn upload_guard() -> Option<&'static UploadGuard> {
+    static GUARD: std::sync::OnceLock<Option<UploadGuard>> = std::sync::OnceLock::new();
+    GUARD
+        .get_or_init(|| {
+            if std::env::var_os("VICTORY_UPLOAD_GUARD").is_none_or(|v| v != "1") {
+                return None;
+            }
+            let host = host()?;
+            let heap = D3D12_HEAP_PROPERTIES { Type: D3D12_HEAP_TYPE_UPLOAD, ..Default::default() };
+            let desc = D3D12_RESOURCE_DESC {
+                Dimension: D3D12_RESOURCE_DIMENSION_BUFFER,
+                Width: GUARD_SLOTS * 8,
+                Height: 1,
+                DepthOrArraySize: 1,
+                MipLevels: 1,
+                SampleDesc: windows::Win32::Graphics::Dxgi::Common::DXGI_SAMPLE_DESC { Count: 1, Quality: 0 },
+                Layout: D3D12_TEXTURE_LAYOUT_ROW_MAJOR,
+                ..Default::default()
+            };
+            let mut buffer: Option<ID3D12Resource> = None;
+            // SAFETY: plain creation and a whole-buffer map of our upload buffer (GENERIC_READ
+            // includes the predication state).
+            let mapped = unsafe {
+                host.device
+                    .CreateCommittedResource(&heap, D3D12_HEAP_FLAG_NONE, &desc, D3D12_RESOURCE_STATE_GENERIC_READ, None, &mut buffer)
+                    .ok()?;
+                let buffer = buffer.as_ref()?;
+                let mut at = std::ptr::null_mut();
+                buffer.Map(0, None, Some(&mut at)).ok()?;
+                std::ptr::write_bytes(at.cast::<u8>(), 0, (GUARD_SLOTS * 8) as usize);
+                at as usize
+            };
+            tracing::info!("texture uploads checked again at submission under a predicate (VICTORY_UPLOAD_GUARD)");
+            Some(UploadGuard { buffer: buffer?, mapped, next: std::sync::atomic::AtomicU64::new(0) })
+        })
+        .as_ref()
+}
+
 pub(crate) fn host_wrote(resource: usize) -> bool {
     HOST_WRITTEN
         .lock()
@@ -760,6 +825,20 @@ pub(crate) fn upload(list: &HostList, resource: This, texture: &ID3D12Resource) 
     crate::list::ensure_state(list, resource, COPY_DEST);
     // The staging buffer lives as long as `staging`, which the deferred
     // refresh below holds until the list is reset.
+    // (NOT_EQUAL_ZERO: the copies are skipped when the slot holds non-zero. EQUAL_ZERO skips them at
+    // 0, which left every upload out: the logo video green.)
+    // `VICTORY_UPLOAD_GUARD=1`: the copies below run under a predicate the submission sets, so a
+    // host write of the texture recorded meanwhile is not overwritten ([`upload_guard`]).
+    let guarded = upload_guard().map(|guard| {
+        let slot = guard.next.fetch_add(1, Relaxed) % GUARD_SLOTS;
+        // SAFETY: our mapped upload buffer, `GUARD_SLOTS` u64s long; the slot was last used
+        // `GUARD_SLOTS` uploads ago, long since run.
+        unsafe {
+            ((guard.mapped + slot as usize * 8) as *mut u64).write_volatile(0);
+            list.list.SetPredication(&guard.buffer, slot * 8, D3D12_PREDICATION_OP_NOT_EQUAL_ZERO);
+        }
+        slot
+    });
     for (i, footprint) in staging.footprints.iter().enumerate() {
         #[cfg(feature = "diagnostics")]
         {
@@ -806,6 +885,22 @@ pub(crate) fn upload(list: &HostList, resource: This, texture: &ID3D12Resource) 
         };
         // SAFETY: an open list; both locations name live resources.
         unsafe { list.list.CopyTextureRegion(&to, 0, 0, 0, &from, None) };
+    }
+    if let (Some(slot), Some(guard)) = (guarded, upload_guard()) {
+        // SAFETY: an open list; predication off again for what follows in it.
+        unsafe { list.list.SetPredication(None, 0, D3D12_PREDICATION_OP_EQUAL_ZERO) };
+        let resource = resource as usize;
+        let mapped = guard.mapped;
+        list.defer_host(move || {
+            if host_wrote(resource) {
+                // SAFETY: as above; the card reads the slot when it runs the list, after this.
+                unsafe { ((mapped + slot as usize * 8) as *mut u64).write_volatile(1) };
+                let n = GUARDED.fetch_add(1, Relaxed) + 1;
+                if n <= 8 || n.is_power_of_two() {
+                    tracing::info!(n, "texture upload left out at submission: the host wrote the texture after the upload was recorded (VICTORY_UPLOAD_GUARD)");
+                }
+            }
+        });
     }
     // A host write may have been recorded after this upload. Report the
     // overlap without altering the list: recording order alone cannot say

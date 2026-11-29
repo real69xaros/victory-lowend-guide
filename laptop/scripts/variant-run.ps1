@@ -16,7 +16,9 @@ foreach ($k in $Set.Keys) { $envSet[$k] = $Set[$k] }
 $name = "$Name-$(Get-Date -Format yyyyMMdd-HHmmss)"
 $base = Join-Path $env:TEMP $name
 New-Item -ItemType Directory -Path $base | Out-Null
-Copy-Item -LiteralPath "$code\victory-cache-dath2" -Destination "$base\cache" -Recurse
+$cacheSrc = "$code\victory-cache-dath2"
+if ($envSet.ContainsKey('VICTORY_CACHE_SRC')) { $cacheSrc = $envSet.VICTORY_CACHE_SRC; $envSet.Remove('VICTORY_CACHE_SRC') }
+Copy-Item -LiteralPath $cacheSrc -Destination "$base\cache" -Recurse
 Copy-Item -LiteralPath "$code\victory-data-dath" -Destination "$base\data" -Recurse
 $envSet.VICTORY_CACHE_DIR = "$base\cache"
 $envSet.VICTORY_DATA_DIR = "$base\data"
