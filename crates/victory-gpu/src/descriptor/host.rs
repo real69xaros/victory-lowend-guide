@@ -775,27 +775,46 @@ impl TextureQueue {
     ///   (run 52: 98% of the drawn pixels had no colour texture in the
     ///   first 3D frames).
     fn due(&self, frame: u64, max: usize) -> Vec<(u32, u64)> {
-        let mut again: Vec<(u64, u32, u64)> = Vec::new();
-        let mut fresh: Vec<(u64, u32, u64)> = Vec::new();
+        if max == 0 {
+            return Vec::new();
+        }
+        let mut again = Vec::new();
+        let mut fresh = Vec::new();
         for (&index, w) in self.slots.iter().filter(|(_, w)| w.due <= frame) {
             let class = if w.looks > 0 || w.mapped > 0 { &mut again } else { &mut fresh };
-            class.push((w.written, index, w.write));
+            class.push((index, w.write));
         }
-        // By the number of the write, counted over the run.
-        let newest_first = |a: &(u64, u32, u64), b: &(u64, u32, u64)| b.2.cmp(&a.2);
+        // Select only the writes the pass can serve before sorting them.
+        // Write numbers are unique, so this preserves the full-sort order.
+        let newest_first = |a: &(u32, u64), b: &(u32, u64)| b.1.cmp(&a.1);
+        if again.len() > max {
+            again.select_nth_unstable_by(max, newest_first);
+            again.truncate(max);
+        }
         again.sort_unstable_by(newest_first);
-        fresh.sort_unstable_by(newest_first);
-        let mut order: Vec<(u32, u64)> = again.iter().map(|&(_, index, write)| (index, write)).collect();
-        let (mut new, mut old) = (0, fresh.len());
-        while new < old && order.len() < max {
-            order.push((fresh[new].1, fresh[new].2));
-            new += 1;
-            if new < old && order.len() < max {
-                old -= 1;
-                order.push((fresh[old].1, fresh[old].2));
-            }
+        let take = (max - again.len()).min(fresh.len());
+        if take == 0 {
+            return again;
         }
-        order.truncate(max);
+        let newest = take.div_ceil(2);
+        let oldest = take / 2;
+        if newest < fresh.len() {
+            fresh.select_nth_unstable_by(newest, newest_first);
+        }
+        let (head, rest) = fresh.split_at_mut(newest);
+        let tail_start = rest.len() - oldest;
+        if oldest > 0 && tail_start > 0 {
+            rest.select_nth_unstable_by(tail_start, newest_first);
+        }
+        let tail = &mut rest[tail_start..];
+        head.sort_unstable_by(newest_first);
+        tail.sort_unstable_by(newest_first);
+        let mut order = again;
+        let mut tail = tail.iter().rev();
+        for &entry in head.iter() {
+            order.push(entry);
+            order.extend(tail.next().copied());
+        }
         order
     }
 
@@ -4592,6 +4611,23 @@ void BY_FLOATS_OR_NOT(uint3 id : SV_DispatchThreadID) {
         q.written(98, 14, 16, false);
         assert!(!q.due(15, 100).iter().any(|d| d.0 == 98));
         assert!(q.due(16, 100).iter().any(|d| d.0 == 98));
+    }
+
+    #[test]
+    fn bounded_texture_queue_matches_unbounded_prefix() {
+        let mut queue = TextureQueue::default();
+        for index in (0..63).rev() {
+            queue.written(index, 1, u64::from(index % 3), false);
+            if index % 4 == 0 {
+                queue.slots.get_mut(&index).unwrap().looks = 1;
+            }
+        }
+        for frame in 0..=2 {
+            let full = queue.due(frame, usize::MAX);
+            for max in 0..=64 {
+                assert_eq!(queue.due(frame, max), full[..max.min(full.len())]);
+            }
+        }
     }
 
     /// Slots held back for lack of room on the card are not handed out

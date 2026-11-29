@@ -136,7 +136,7 @@ fn lines(tenths: u32, stats: Option<crate::stats::Stats>, card: Option<(u64, u64
         None => out.extend([String::new(), String::new(), String::new()]),
     }
     out.push(match card {
-        Some((budget, used)) => format!("VRAM {:.1}/{:.1} GB", gb((used >> 20) as f64), gb((budget >> 20) as f64)),
+        Some((budget, used)) => format!("VRAM {:.1}/{:.1} GIB BUDGET", gb((used >> 20) as f64), gb((budget >> 20) as f64)),
         None => String::new(),
     });
     out.push(match stats {
@@ -415,7 +415,7 @@ mod tests {
         assert_eq!(texts[1][0].trim_end(), "5.8 FPS  172 MS");
         assert_eq!(texts[1][2].trim_end(), "TOP THREAD 100%");
         assert_eq!(texts[1][3].trim_end(), "GPU NOT KNOWN");
-        assert_eq!(texts[1][4].trim_end(), "VRAM 8.8/9.8 GB");
+        assert_eq!(texts[1][4].trim_end(), "VRAM 8.8/9.8 GIB BUDGET");
         assert_eq!(texts[2][0].trim_end(), "0.0 FPS");
         for lines in &texts {
             assert_eq!(lines.len(), 6);
