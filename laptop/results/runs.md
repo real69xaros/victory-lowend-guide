@@ -209,3 +209,4 @@ Turning the camera let textures go after 2 s off screen; coming back uploaded th
 | MLR (keep 8 s + `LIGHT_REFRESH=1`) | 152 | 153 | 4,465 | 166 | 1 | 1.26 s | 4,098 |
 
 `laptop/scripts/walk-report.py` prints these from a walking-test log.
+| MLOD (keep 8 s + LOD 0.35, cull 2.5, vehicle 0.5) | 145 | 153 | 4,560 | 137 | 3 | 12.2 s | 4,083 |

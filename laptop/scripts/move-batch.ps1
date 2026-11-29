@@ -9,6 +9,7 @@ $variants = [ordered]@{
   MVK = $f.Clone() + @{ VICTORY_TEXTURE_KEEP_MS = '8000' }
   MV20 = $f.Clone() + @{ VICTORY_TEXTURE_KEEP_MS = '20000' }
   MLOD = $f.Clone() + @{ VICTORY_TEXTURE_KEEP_MS = '8000'; VICTORY_LOD_SCALE = '0.35'; VICTORY_SMALL_CULL = '2.5'; VICTORY_VEHICLE_LOD_BIAS = '0.5' }
+  M540 = $f.Clone() + @{ VICTORY_TEXTURE_KEEP_MS = '8000'; VICTORY_DISPLAY_MODE = '960x540' }
   MLR = $f.Clone() + @{ VICTORY_TEXTURE_KEEP_MS = '8000'; VICTORY_LIGHT_REFRESH = '1' }
 }
 foreach ($v in $variants.Keys) {

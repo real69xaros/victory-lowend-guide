@@ -117,3 +117,4 @@ Status: **kept** (in the preset or a launcher switch worth using), **opt-in** (w
 | 92 | Textures kept 20 s | dropped | walking: >250 ms 123 (vs 26 at 8 s), worst 1.6 s, card 4,132 MB; it reached a lighter part of the route (2,802 draws), which looked smoother |
 | 93 | `VICTORY_LIGHT_REFRESH=1` again (on the current set) | dropped | walking 153 vs 142 ms, >250 ms 166 vs 26, and the player saw wrong shadows and lighting (buffers left stale) |
 | 94 | Tejvardhan-717/Project-VIsion | nothing to port | launcher over jmehru/victory-amd-rx9070 aae8d6c; its settings (HOLD/PATCH, WINDOW_KB 256 + tails, RT miss) are ones tested here; numbers are on an RTX 4050 6 GB |
+| 95 | LOD 0.35 + small cull 2.5 + vehicle LOD 0.5 on the walking test | dropped | indoors: draws 4,560 vs 4,493, >250 ms 137 vs 26, a 12.2 s stall |
