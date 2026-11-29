@@ -87,6 +87,16 @@ The matched diagnostic screenshots kept the window mesh, props and lighting, wit
 
    Use `-Fast` alone for the 720p diagnostic preset or `-Fast -LowVRAM` for diagnostic captures. The launcher accepts custom paths through `-FastBuildDir`, `-DiagCache`, `-ReleaseCache`, `-SaveSource`, `-FastData`, `-RunsDir` and `-WorkDir`. It copies an existing save directory from `-SaveSource` on first use. For a fresh start, leave that source absent. Both Fast profiles use the same Fast save directory.
 
+## Share a performance or error report
+
+From the repository root, run:
+
+~~~powershell
+.\laptop\scripts\play-victory.ps1 -Report -Symptom "Textures flicker in the prison room"
+~~~
+
+Attach the resulting JSON file in chat or to a bug report. It includes hardware, recent frame timings, the Windows GPU memory budget, warning counts and the longest logged stalls. For an older run, use the [session report script](laptop/scripts/new-session-report.ps1) with the path to that run's folder via `-RunDir`. Review any identifying details in the symptom you enter before sharing.
+
 ## Files
 - `laptop/scripts/play-victory.ps1`: the launcher; `-Fast` is the measured setup.
 - `laptop/scripts/victory-test.ps1`: one timed run with scripted keys and GPU-memory sampling. Diagnostics also supports frame captures.

@@ -68,3 +68,7 @@ The matching diagnostic capture at frame 2,700 showed the window lattice, lighti
 - A 1,280 MiB texture cap at 720p produced missing surfaces. With LowVRAM at 540p, lowering the cap further to 1,152 MiB saved 25 MiB of late DXGI usage and reached a different room sequence.
 - The DirectStorage staging cap saved 524 MiB of late process shared memory but raised steady frame time from 158.1 to 168.9 ms and raised the count of logged >900 ms frames from 13 to 32. A shared stencil scratch experiment exercised one 1 MiB class and did not reduce whole-process usage.
 - In an earlier 481-second diagnostic pair, the 48 MiB texture staging pool changed the count of logged >900 ms frames from 49 to 31 and steady median from 166.6 to 164.9 ms. Peak process shared memory rose from 4,511 to 4,995 MiB. Use the separate opt-in flag to reproduce this tradeoff. The LowVRAM comparisons used the pool off.
+
+## Bounded texture queue selection
+
+The queue now selects only the retries and fresh slots it can serve before sorting. The regression tests check that a bounded request returns the same prefix as a full request. On the RTX 3050 Laptop test machine, selecting 4,096 of 40,000 synthetic entries took 2.83 → 1.39 ms with every second entry a retry and 3.23 → 1.64 ms with every seventeenth entry a retry (medians of 101 pairs). The two gameplay runs reached different parts of the scene, so they did not establish an FPS change. The 0.625 render-scale trial showed missing outdoor surfaces and recorded a 12.9-second stall. Fast continues to use 0.5.

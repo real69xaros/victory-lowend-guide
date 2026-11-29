@@ -31,6 +31,7 @@ param(
   [ValidateSet('Low', 'Medium', 'Full')][string]$Quality = 'Low',
   [switch]$SeriesX, [switch]$FullRes, [switch]$Sharp, [switch]$Fast, [switch]$Lowest,
   [switch]$LowVRAM, [switch]$Release, [switch]$TexturePool,
+  [switch]$Report, [string]$Symptom,
   [string]$Game = 'D:\Games\xbox-dump\game_scarlett_master.exe',
   [string]$FastBuildDir = 'C:\vi\victory-build-dath9',
   [string]$SaveSource = 'C:\vi\victory-data',
@@ -40,6 +41,10 @@ param(
   [string]$RunsDir = 'C:\vi\runs',
   [string]$WorkDir = (Join-Path $PSScriptRoot '..\..')
 )
+if ($Report) {
+  & (Join-Path $PSScriptRoot 'new-session-report.ps1') -RunsDir $RunsDir -Symptom $Symptom
+  return
+}
 if (($LowVRAM -or $TexturePool) -and !$Fast) { throw '-LowVRAM and -TexturePool require -Fast.' }
 if ($Release -and (!$Fast -or !$LowVRAM)) { throw '-Release requires -Fast -LowVRAM.' }
 if ($Fast) {
@@ -80,7 +85,7 @@ if ($Fast) {
     VICTORY_VIEW_KNOWN = '1'; VICTORY_DIRTY_4K = '1'; VICTORY_UNWATCHED_FRAMES = '2'
     VICTORY_TEXTURE_ROOM_PERCENT = '94'; VICTORY_TEXTURE_CATCHUP = '1'; VICTORY_TEXTURE_STAGE_MS = '180'
     VICTORY_HEAP_PASS_MARKED = '1'
-    VICTORY_CACHE_DIR = [IO.Path]::GetFullPath($cache); VICTORY_DATA_DIR = [IO.Path]::GetFullPath($FastData); NO_COLOR = '1'
+    VICTORY_CACHE_DIR = [IO.Path]::GetFullPath($cache); VICTORY_DATA_DIR = [IO.Path]::GetFullPath($FastData); VICTORY_LOG = 'info'; NO_COLOR = '1'
   }
   if ($TexturePool) {
     $s.VICTORY_STAGING_POOL = '1'
