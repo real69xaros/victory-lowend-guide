@@ -24,9 +24,13 @@
 #[cfg(windows)]
 mod console_insn;
 mod crash;
+/// Engine-level graphics settings of the title (`VICTORY_LOD_SCALE` and others).
+pub mod engine;
 pub mod prepare;
 pub mod resolution;
 pub mod resolve;
+/// Byte-verified, all-or-nothing patches of the title image ([`engine`]).
+pub mod site_patch;
 #[cfg(all(windows, feature = "diagnostics"))]
 mod stacks;
 #[cfg(windows)]

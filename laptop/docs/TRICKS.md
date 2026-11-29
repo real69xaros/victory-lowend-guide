@@ -54,9 +54,9 @@ Status: **kept** (in the preset or a launcher switch worth using), **opt-in** (w
 | 34 | Write-watch lookup index | kept | 6.4 -> 1.0 ms per 100k lookups |
 | 35 | Copy batching (`-CopyBatch`) | opt-in | no measured gain yet |
 | 36 | Hardware GPU scheduling off | kept | 4.97 (on) vs 6.38 fps (off) |
-| 37 | Release build (skip list works there in this tree) | in test | Dathinel #42: 8.7 -> 9.6-10.4 fps on the same GPU, stationary |
-| 38 | Title LOD switches (Marvisak #3817) | next | RTX 3060 6 GB: 8.8 -> 10.5 fps |
-| 39 | 40 `bvh_skinning` passes skipped (VIctory-LITE v5), light-probe skips left out | in test | GPU 184.8 -> 144.4 ms claimed on a GTX 1650 |
+| 37 | Release build (skip list works there in this tree) | inconclusive | one run 3.03 fps, same shader count; Codex measured +2.5% before |
+| 38 | Title LOD/cull/shadow switches (Marvisak #3817, ported) | opt-in | prison: draws 3,589 -> 3,908, 4.84 -> 3.07 fps; try outdoors |
+| 39 | 40 `bvh_skinning` passes skipped (VIctory-LITE v5), light-probe skips left out | dropped | 4.62 vs 5.07 fps, GPU 91 vs 78 ms |
 | 40 | Frame generation 2x (`-FrameGen`) | dropped here | GPU 111 -> 418 ms at the 1080p swap chain |
 | 41 | Frame generation at a lower internal size | next | would cut the 1080p cost |
 | 42 | Light-probe skips (Dathinel #37) | dropped | black surfaces |
@@ -88,3 +88,4 @@ Status: **kept** (in the preset or a launcher switch worth using), **opt-in** (w
 | 63 | Haze from refused permlane shaders (neverlone f2869bec) | n/a | those three shaders are made here |
 | 64 | Faster texture queue (384 MB / 250 ms a frame) | dropped | GPU 147 ms, frames to 580 ms, loading not faster (game copies are the limit) |
 | 65 | Textures shown empty for want of room, as a flicker metric | kept | control 1,144 on average, 0 with small textures |
+| 66 | 1 MiB small-texture heaps instead of 4 MiB | kept | 396 MiB of heaps for 321 MiB (640 MiB committed); card 3,738 MB, the lowest of all runs |

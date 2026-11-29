@@ -7,7 +7,7 @@
 //! textures (no render target, depth or unordered access; unknown layout; the largest level within
 //! 64 KiB) when `GetResourceAllocationInfo` returns the 4 KiB asked for: the laptop's driver did
 //! (64x64 BC1/3/7 chains 64 -> 8 KiB, 128x128 BC7 64 -> 24 KiB). Such a texture is placed here in
-//! a 4 MiB heap of 4 KiB pages.
+//! a 1 MiB heap of 4 KiB pages (4 MiB heaps stayed half empty: 520 MiB of heaps for 326 MiB).
 //!
 //! Freeing: a small COM object is attached to each placed texture with
 //! `SetPrivateDataInterface`; D3D12 releases it when the texture is destroyed (the host keeps
@@ -22,7 +22,7 @@ use windows::Win32::Graphics::Direct3D12::*;
 use windows::core::{GUID, HRESULT, IUnknown, IUnknown_Vtbl, Interface};
 
 const PAGE: u64 = 4096;
-const HEAP_PAGES: usize = 1024;
+const HEAP_PAGES: usize = 256;
 const HEAP_BYTES: u64 = PAGE * HEAP_PAGES as u64;
 /// At most this many pages for one texture (64 KiB: larger ones gain little).
 const MOST_PAGES: u64 = 16;

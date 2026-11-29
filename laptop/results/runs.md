@@ -105,3 +105,22 @@ Four 301-second diagnostic Fast runs on the RTX 3050 Laptop 4 GB, same binary, f
 - **Picture:** `VICTORY_SHARPEN` (CAS, after vix0e0e/VIctory-LITE) and `VICTORY_DEHAZE` (black point) on the game plane only.
 
 All new switches are opt-in through the launcher: `-SmallTextures`, `-Residency 1|2`, `-Sharpen 0.5`, `-Dehaze 0.03`, `-AmbientSettle`, `-FrameGen`.
+
+## 29 Nov: batches 2-5 (same machine, 301 s each)
+
+| Run | fps | Card in use | Peak shared | Stalls >0.9 s | Notes |
+|---|---|---|---|---|---|
+| C2 control (new build, fog fixes on) | 4.83 | 4,161 MB | 5,679 MB | 11 | 1,144 textures shown empty on average |
+| Q: small textures + settle + CAS 0.5 + dehaze 0.03 | 4.41 | 3,858 MB | 5,376 MB | 24 | 0 textures shown empty |
+| QR: Q + residency 2 | 3.89 | 3,908 MB | 4,676 MB | 25 | |
+| QW: Q + TEXTURE_NO_WAIT=0 | 3.94 | 3,846 MB | 5,254 MB | 37 | textures 213 ms a frame, 10.2 s stall |
+| G: Q + upload guard | 4.99 | 4,010 MB | 5,435 MB | 20 | 32+ late uploads skipped |
+| GB: G + budget 1,280 MB | 4.46 | 4,007 MB | 5,617 MB | 15 | 52 waits for room, slow loading |
+| GS: G + 384 MB / 250 ms queue | 3.58 | 4,047 MB | 5,084 MB | 25 | GPU 147 ms |
+| G2: G, pow2 pool, fullest heap first | 5.07 | 3,961 MB | 5,362 MB | 21 | |
+| BV: G2 + 40 bvh_skinning skips | 4.62 | 3,954 MB | 5,420 MB | 21 | |
+| REL: G2 set, release build | 3.03 | n/a | 5,186 MB | 0 logged | release logs fewer lines |
+| G3: G2 with 1 MiB heaps | 4.84 | 3,738 MB | 4,449 MB | 22 | the launcher's -Fast default now |
+| LD: G3 + LOD 0.35, cull 2.5, vehicle 0.5, shadows 1024 | 3.07 | 4,065 MB | 5,099 MB | 35 | draws rose in this scene |
+
+Single runs reach different parts of the opening, so fps differences under about 0.5 are noise; card memory and empty-texture counts are steadier.

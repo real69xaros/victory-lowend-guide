@@ -31,7 +31,7 @@ param(
   [ValidateSet('Low', 'Medium', 'Full')][string]$Quality = 'Low',
   [switch]$SeriesX, [switch]$FullRes, [switch]$Sharp, [switch]$Fast, [switch]$Lowest,
   [switch]$LowVRAM, [switch]$Release, [switch]$TexturePool,
-  [switch]$ResidentMips, [switch]$CopyBatch, [switch]$TraceUploadOverlaps, [switch]$Report, [string]$Symptom, [switch]$SmallTextures, [ValidateSet(0,1,2)][int]$Residency = 0, [ValidateRange(0.0,1.0)][double]$Sharpen = 0, [ValidateRange(0.0,0.2)][double]$Dehaze = 0, [switch]$AmbientSettle, [switch]$UploadGuard, [switch]$FrameGen, [ValidateRange(2,10)][int]$FrameGenX = 2,
+  [switch]$ResidentMips, [switch]$CopyBatch, [switch]$TraceUploadOverlaps, [switch]$Report, [string]$Symptom, [switch]$SmallTextures, [ValidateSet(0,1,2)][int]$Residency = 0, [ValidateRange(0.0,1.0)][double]$Sharpen = 0, [ValidateRange(0.0,0.2)][double]$Dehaze = 0, [switch]$AmbientSettle, [switch]$UploadGuard, [switch]$NoTricks, [switch]$FrameGen, [ValidateRange(2,10)][int]$FrameGenX = 2,
   [string]$Game = 'D:\Games\xbox-dump\game_scarlett_master.exe',
   [string]$FastBuildDir = 'C:\vi\victory-build-dath9',
   [string]$SaveSource = 'C:\vi\victory-data',
@@ -97,6 +97,14 @@ if ($Fast) {
   if ($ResidentMips) { $s.VICTORY_RESIDENT_MIP_RANGE = '1' }
   if ($CopyBatch) { $s.VICTORY_CARD_SYNC_BATCH = '1' }
   if ($TraceUploadOverlaps) { $s.VICTORY_TRACE_UPLOAD_OVERLAPS = '1' }
+  # 29 Nov default set (batches 2-4: no textures shown empty, 300 MB less VRAM, best fps 4.99-5.07):
+  # small textures 4 KiB-placed, upload guard, room light by the clock, CAS 0.5, black point 0.03.
+  # -NoTricks: the earlier preset.
+  if (!$NoTricks) {
+    $SmallTextures = $true; $UploadGuard = $true; $AmbientSettle = $true
+    if (!$PSBoundParameters.ContainsKey('Sharpen')) { $Sharpen = 0.5 }
+    if (!$PSBoundParameters.ContainsKey('Dehaze')) { $Dehaze = 0.03 }
+  }
   # 29 Nov opt-in tricks (see laptop/results/runs.md):
   # 4 KiB placement of small textures (same textures, less VRAM)
   if ($SmallTextures) { $s.VICTORY_SMALL_TEXTURES = '1' }
