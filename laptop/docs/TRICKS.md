@@ -94,7 +94,7 @@ Status: **kept** (in the preset or a launcher switch worth using), **opt-in** (w
 | 69 | Window grid 1 MiB + tails (`VICTORY_WINDOW_KB=1024`, `WINDOW_TAILS=1`) | dropped | windows 2,442 MB, copies 95 -> 169 MB a frame |
 | 70 | Window grid 256 KiB + tails | opt-in for low RAM | windows -770 MB, peak shared 4,326 MB, but copies 251 MB a frame (4.19 fps) |
 | 71 | Close other apps (RAM state) | kept | the same settings ran 4.84 fps or 3.96 fps depending on how much RAM Windows had paged out before the run |
-| 72 | Frame generation 2x with the pacer sent ahead and a 74-shift search | **kept, -Fast default** (`-NoFrameGen` off) | real frames 139 -> 143 ms (was +300 ms with the synchronous pacer); 2,079 frames made for 1,800 real: about twice as many shown |
+| 72 | Frame generation 2x with the pacer sent ahead and a 74-shift search | opt-in (`-FrameGen`) | player: worse at about 7 real fps (guesses visible, input later); real frames 139 -> 143 ms (was +300 ms with the synchronous pacer); 2,079 frames made for 1,800 real: about twice as many shown |
 | 73 | CPU/GPU overlap: reads ahead of flights kept on (`VICTORY_FILL_AHEAD_KEEP=1`) | **kept, -Fast default** | the 2 waits a frame for title buffer copies of GPU results went 115.7 -> 0 ms; 230 -> 138 ms a frame, 3.58 -> 5.64 fps; frames 1800 and 2400 correct |
 | 74 | Anisotropy capped at 4x (`VICTORY_MAX_ANISO=4`) | opt-in | 148 vs 138 ms a frame, within noise |
 | 75 | Shadow atlas 1024 (`VICTORY_LOW_SHADOWS=1024`) on the K set | dropped | 148 ms |
