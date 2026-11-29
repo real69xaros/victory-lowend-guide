@@ -56,6 +56,11 @@ foreach ($line in [IO.File]::ReadLines((Resolve-Path -LiteralPath $log).Path)) {
     foreach ($key in $signals.Keys) {
         if ($line -match $signals[$key]) { $counts[$key] = 1 + [int]$counts[$key] }
     }
+    # The game logs only the first 200 of these (then every 1000th); its changed= field is the running total.
+    if ($line -match 'changed after its upload.*\bchanged=(?<n>[0-9]+)') {
+        $counts['Texture changed after upload'] = [math]::Max([int]$counts['Texture changed after upload'], [int]$Matches.n)
+    }
+    if ($line -match 'changed after its upload.*\blooks=4\b') { $counts['Texture change caught at or after the last scheduled look'] = 1 + [int]$counts['Texture change caught at or after the last scheduled look'] }
     if ($line -match 'host pipeline refused.*?shaders=\[(?<shaders>(?:(?:compute|pixel|vertex|mesh|geometry|amplification|hull|domain) [0-9a-f]{16}(?:, )?)+)\]') {
         [void]$shaders.Add($Matches.shaders)
     }
