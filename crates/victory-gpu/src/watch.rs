@@ -60,6 +60,32 @@ pub(crate) fn track(start: usize, len: usize, views: bool) -> Option<Tracked> {
     })
 }
 
+/// Successfully queried ranges. Starts and ends both increase because
+/// ranges contained by another are discarded. Adjacent ranges stay separate:
+/// callers may reuse a result only when one original asking covered it.
+struct AskedRanges(Vec<(usize, usize)>);
+
+impl AskedRanges {
+    fn contains(&self, first: usize, last: usize) -> bool {
+        let at = self.0.partition_point(|&(start, _)| start <= first);
+        at != 0 && self.0[at - 1].1 >= last
+    }
+
+    fn insert(&mut self, first: usize, last: usize) {
+        if self.contains(first, last) {
+            return;
+        }
+        let at = self.0.partition_point(|&(start, _)| start < first);
+        let end = at + self.0[at..].partition_point(|&(_, end)| end <= last);
+        if at == end {
+            self.0.insert(at, (first, last));
+        } else {
+            self.0[at] = (first, last);
+            self.0.drain(at + 1..end);
+        }
+    }
+}
+
 struct Journal {
     /// Numbers the askings; 0 is "never".
     asked: u64,
@@ -75,7 +101,7 @@ struct Journal {
     /// Page ranges asked ahead for a submission's refreshes ([`ask_ahead`])
     /// and the asking that did: `writes` answers for a range inside one
     /// from the journal, without another kernel call.
-    ahead: Vec<(usize, usize)>,
+    ahead: AskedRanges,
     ahead_asked: u64,
     /// The ahead asking stands for a whole submission ([`ask_once`]): no
     /// other ahead asking is made, and `ahead` stays, until
@@ -88,7 +114,7 @@ static JOURNAL: Mutex<Journal> = Mutex::new(Journal {
     written: BTreeMap::new(),
     sub: BTreeMap::new(),
     found: Vec::new(),
-    ahead: Vec::new(),
+    ahead: AskedRanges(Vec::new()),
     ahead_asked: 0,
     kept: false,
 });
@@ -137,7 +163,7 @@ pub(crate) fn ask_ahead(ranges: &[(usize, usize)]) {
     AHEAD_VIEWS.fetch_add((all - pieces.len()) as u64, std::sync::atomic::Ordering::Relaxed);
     j.asked += 1;
     j.ahead_asked = j.asked;
-    j.ahead.clear();
+    j.ahead.0.clear();
     let mut i = 0;
     while i < pieces.len() {
         let first = pieces[i].0;
@@ -190,7 +216,7 @@ pub(crate) fn slow_asks() -> [u64; 3] {
 pub(crate) fn ask_ahead_done() {
     let mut j = JOURNAL.lock().unwrap_or_else(|e| e.into_inner());
     if !j.kept {
-        j.ahead.clear();
+        j.ahead.0.clear();
     }
 }
 
@@ -234,7 +260,7 @@ pub(crate) fn ask_once(ranges: &[(usize, usize)]) {
     ask_ahead(ranges);
     let mut j = JOURNAL.lock().unwrap_or_else(|e| e.into_inner());
     let j = &mut *j;
-    if j.ahead.is_empty() {
+    if j.ahead.0.is_empty() {
         // `ask_ahead` asked nothing (fewer than two ranges).
         j.asked += 1;
         j.ahead_asked = j.asked;
@@ -258,11 +284,11 @@ pub(crate) fn ask_once(ranges: &[(usize, usize)]) {
             continue;
         }
         let (first, last) = (start / PAGE, end.div_ceil(PAGE));
-        if !j.ahead.iter().any(|&(a, b)| a <= first && last <= b) && ask_kernel(j, first, last) {
-            j.ahead.push((first, last));
+        if !j.ahead.contains(first, last) && ask_kernel(j, first, last) {
+            j.ahead.insert(first, last);
         }
     }
-    j.kept = !j.ahead.is_empty();
+    j.kept = !j.ahead.0.is_empty();
 }
 
 /// The submission's one asking stands no longer: its refreshes are done,
@@ -271,7 +297,7 @@ pub(crate) fn ask_once_end() {
     let mut j = JOURNAL.lock().unwrap_or_else(|e| e.into_inner());
     if j.kept {
         j.kept = false;
-        j.ahead.clear();
+        j.ahead.0.clear();
     }
 }
 
@@ -313,7 +339,7 @@ pub(crate) fn wrote_own(page: usize, others: &[usize]) -> (u64, u64) {
     // As in [`wrote`]: an asking that stands for a submission, or for a
     // flush, moves with it, or a copy taking the page at the standing
     // asking would find it written "later" at every refresh.
-    if j.kept || !j.ahead.is_empty() {
+    if j.kept || !j.ahead.0.is_empty() {
         j.ahead_asked = now;
     }
     let before = j.written.insert(page, now).unwrap_or(0);
@@ -344,7 +370,7 @@ fn ask_run(j: &mut Journal, pieces: &[(usize, usize)]) {
     let first = pieces[0].0;
     let last = pieces.iter().map(|p| p.1).max().unwrap_or(first);
     if ask_kernel(j, first, last) {
-        j.ahead.push((first, last));
+        j.ahead.insert(first, last);
         return;
     }
     let (a, b) = pieces.split_at(pieces.len() / 2);
@@ -508,9 +534,7 @@ pub(crate) fn dirty4k_count(found: Option<u16>, narrowed: bool) {
 pub(crate) fn asked(start: usize, end: usize) -> Option<(u64, Vec<(usize, u64)>)> {
     let (first, last) = (start / PAGE, end.div_ceil(PAGE));
     let j = JOURNAL.lock().unwrap_or_else(|e| e.into_inner());
-    j.ahead
-        .iter()
-        .any(|&(a, b)| a <= first && last <= b)
+    j.ahead.contains(first, last)
         .then(|| (j.ahead_asked, j.written.range(first..last).map(|(&p, &w)| (p, w)).collect()))
 }
 
@@ -549,7 +573,7 @@ fn writes_as(start: usize, end: usize, guarded: bool, light: u8) -> Option<(u64,
     let mut j = JOURNAL.lock().unwrap_or_else(|e| e.into_inner());
     let j = &mut *j;
     // Asked ahead with the submission's other ranges: the journal has it.
-    if j.ahead.iter().any(|&(a, b)| a <= first && last <= b) {
+    if j.ahead.contains(first, last) {
         return Some((
             j.ahead_asked,
             j.written
@@ -1265,7 +1289,7 @@ fn nothing_noted(start: usize, end: usize, base: usize, copied: &[u64]) -> bool 
     }
     let j = JOURNAL.lock().unwrap_or_else(|e| e.into_inner());
     // The bits first, then the journal, both under its lock ([`published`]).
-    let by_bits = !j.ahead.iter().any(|&(a, b)| a <= first && last <= b);
+    let by_bits = !j.ahead.contains(first, last);
     if by_bits && !published(&j, first * PAGE, last * PAGE) {
         return false;
     }
@@ -1311,7 +1335,7 @@ pub(crate) fn unchanged_known(start: usize, end: usize, base: usize, copied: &[u
         if !j.written.range(first..last).all(|(&page, &write)| write <= taken[page - first]) {
             return false;
         }
-        j.ahead.iter().any(|&(a, b)| a <= first && last <= b)
+        j.ahead.contains(first, last)
     };
     if ahead {
         return true;
@@ -3051,5 +3075,22 @@ mod mapping_tests {
         drop(changing);
         reader.join().unwrap();
         assert!(read.load(Ordering::SeqCst));
+    }
+}
+
+
+#[cfg(test)]
+#[test]
+fn asked_range_index_matches_individual_kernel_queries() {
+    let mut asked = AskedRanges(Vec::new());
+    let mut reference = Vec::new();
+    for (first, last) in [(20, 24), (4, 8), (9, 12), (6, 10), (20, 26), (3, 12), (26, 28), (10, 12)] {
+        asked.insert(first, last);
+        reference.push((first, last));
+        for start in 0..30 {
+            for end in start + 1..=30 {
+                assert_eq!(asked.contains(start, end), reference.iter().any(|&(a, b)| a <= start && end <= b));
+            }
+        }
     }
 }
