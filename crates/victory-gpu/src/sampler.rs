@@ -26,6 +26,21 @@ struct Fields {
     border: [f32; 4],
 }
 
+/// The most anisotropy a sampler of the title's gets (`VICTORY_MAX_ANISO=1..16`, 16 when unset):
+/// the title asks up to 16x; on a 4 GB laptop card at half render scale 4x costs less texture
+/// bandwidth with little to see. Samplers made in descriptor heaps only (static samplers are part
+/// of the root signatures the pipeline library keeps).
+fn max_aniso() -> u32 {
+    static MOST: std::sync::OnceLock<u32> = std::sync::OnceLock::new();
+    *MOST.get_or_init(|| {
+        let most = std::env::var("VICTORY_MAX_ANISO").ok().and_then(|v| v.trim().parse::<u32>().ok()).map_or(16, |v| v.clamp(1, 16));
+        if most < 16 {
+            tracing::info!(most, "sampler anisotropy capped (VICTORY_MAX_ANISO)");
+        }
+        most
+    })
+}
+
 impl Fields {
     fn host(&self) -> D3D12_SAMPLER_DESC {
         let linear = |f: u32| u32::from(f == 1 || f == 3);
@@ -54,7 +69,7 @@ impl Fields {
             AddressW: D3D12_TEXTURE_ADDRESS_MODE(self.address[2] as i32),
             MipLODBias: self.bias,
             MaxAnisotropy: if aniso {
-                self.anisotropy.clamp(1, 16)
+                self.anisotropy.clamp(1, max_aniso())
             } else {
                 1
             },

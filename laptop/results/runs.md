@@ -147,3 +147,16 @@ With the relay on, the frame still waited twice for the card: two title buffer c
 | K (G3 + `FILL_AHEAD_KEEP=1`) | 0 | 138 | 5.64 | 40 ms | 25 |
 
 Captures at frames 1800 (yard cutscene) and 2400 (cell window, 7.3 fps / 137 ms in the corner box) show the scene drawn correctly. The launcher's `-Fast` now sets it.
+
+## 29 Nov: batch 10, GPU-side cuts on the K set
+
+After the overlap fix the card is the limit: 120 ms a frame of lists (92% busy by its own clock), 98 ms of them the title's lists (mostly compute: the largest single list 12.6 ms with 65 compute pipelines) and about 22 ms ours (copies sent up, hashed and compared).
+
+| Run | ms a frame (last 12) | fps | Card wait on the landing thread |
+|---|---|---|---|
+| K (reference) | 138 | 5.64 | 88 ms |
+| A4: anisotropy 4x | 148 | 5.30 | 95 ms |
+| SH: shadow atlas 1024 | 148 | 5.34 | 85 ms |
+| RS: render scale 0.42 | 151 | 4.92 | 94 ms |
+
+None beat K: the card's time does not follow the pixel count.

@@ -96,3 +96,6 @@ Status: **kept** (in the preset or a launcher switch worth using), **opt-in** (w
 | 71 | Close other apps (RAM state) | kept | the same settings ran 4.84 fps or 3.96 fps depending on how much RAM Windows had paged out before the run |
 | 72 | Frame generation: async pacer submit and half-size motion search | next | the synchronous pacer submit drains the GPU queue each generated frame |
 | 73 | CPU/GPU overlap: reads ahead of flights kept on (`VICTORY_FILL_AHEAD_KEEP=1`) | **kept, -Fast default** | the 2 waits a frame for title buffer copies of GPU results went 115.7 -> 0 ms; 230 -> 138 ms a frame, 3.58 -> 5.64 fps; frames 1800 and 2400 correct |
+| 74 | Anisotropy capped at 4x (`VICTORY_MAX_ANISO=4`) | opt-in | 148 vs 138 ms a frame, within noise |
+| 75 | Shadow atlas 1024 (`VICTORY_LOW_SHADOWS=1024`) on the K set | dropped | 148 ms |
+| 76 | Render scale 0.42 on the K set | dropped | 151 ms; the card's wait did not shrink: its 120 ms a frame are compute work (98 ms the title's lists, 22 ms ours), not pixels |
