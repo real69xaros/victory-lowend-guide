@@ -2353,6 +2353,7 @@ fn host_texture_as(
         ..Default::default()
     };
     let mut texture: Option<ID3D12Resource> = None;
+    let mut pooled = false;
     let made = if reserved {
         // The card's own layout of 64 KiB tiles, which a reserved texture
         // must have.
@@ -2377,7 +2378,16 @@ fn host_texture_as(
                 host.device.CreateCommittedResource(&heap, D3D12_HEAP_FLAG_NONE, std::ptr::from_ref(desc).cast(), initial, clear, &mut texture)
             }
         };
-        if d.dimension == 3 && d.sample_count == 1 && d.flags == 0 && tight_textures(&host.device) {
+        if d.dimension == 3
+            && d.sample_count == 1
+            && d.flags == 0
+            && crate::smallpool::on()
+            && let Some(placed) = crate::smallpool::place(&host.device, unsafe { &*(&raw const d).cast() }, initial)
+        {
+            pooled = true;
+            texture = Some(placed);
+            Ok(())
+        } else if d.dimension == 3 && d.sample_count == 1 && d.flags == 0 && tight_textures(&host.device) {
             const USE_TIGHT_ALIGNMENT: u32 = 0x400;
             let tight = ResourceDesc { flags: d.flags | USE_TIGHT_ALIGNMENT, ..d };
             create(&tight).or_else(|_| create(&d))
@@ -2398,6 +2408,9 @@ fn host_texture_as(
         return Err(why);
     }
     let texture = texture.ok_or(NoTexture::Refused)?;
+    if !pooled {
+        crate::residency::texture(&host.device, &texture, d.flags & (TARGET | DEPTH | UNORDERED) != 0 || desc.flags & UNORDERED != 0);
+    }
     crate::host::name(&texture, || {
         format!("texture {}x{} f{} flags {:#x}", d.width, d.height, d.format, d.flags)
     });

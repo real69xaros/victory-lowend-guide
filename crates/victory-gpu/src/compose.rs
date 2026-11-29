@@ -22,11 +22,11 @@ use windows::Win32::Graphics::Dxgi::Common::*;
 use crate::host::{compile, transition};
 
 const SOURCE: &str = r#"
-#define RS "DescriptorTable(SRV(t0, numDescriptors = 2), visibility = SHADER_VISIBILITY_PIXEL), RootConstants(num32BitConstants = 1, b0, visibility = SHADER_VISIBILITY_PIXEL), StaticSampler(s0, filter = FILTER_MIN_MAG_MIP_LINEAR, addressU = TEXTURE_ADDRESS_CLAMP, addressV = TEXTURE_ADDRESS_CLAMP, addressW = TEXTURE_ADDRESS_CLAMP, visibility = SHADER_VISIBILITY_PIXEL)"
+#define RS "DescriptorTable(SRV(t0, numDescriptors = 2), visibility = SHADER_VISIBILITY_PIXEL), RootConstants(num32BitConstants = 3, b0, visibility = SHADER_VISIBILITY_PIXEL), StaticSampler(s0, filter = FILTER_MIN_MAG_MIP_LINEAR, addressU = TEXTURE_ADDRESS_CLAMP, addressV = TEXTURE_ADDRESS_CLAMP, addressW = TEXTURE_ADDRESS_CLAMP, visibility = SHADER_VISIBILITY_PIXEL)"
 Texture2D<float4> game : register(t0);
 Texture2D<float4> overlay : register(t1);
 SamplerState linear_clamp : register(s0);
-cbuffer Settings : register(b0) { uint straight; };
+cbuffer Settings : register(b0) { uint straight; float sharpen; float dehaze; };
 float4 corner(uint i : SV_VertexID, out float2 uv : TEXCOORD0) : SV_Position {
     float2 p = float2(float(i & 1) * 4.0 - 1.0, float(i >> 1) * 4.0 - 1.0);
     uv = float2(p.x * 0.5 + 0.5, 0.5 - p.y * 0.5);
@@ -35,6 +35,26 @@ float4 corner(uint i : SV_VertexID, out float2 uv : TEXCOORD0) : SV_Position {
 [RootSignature(RS)]
 float4 blend(float4 position : SV_Position, float2 uv : TEXCOORD0) : SV_Target {
     float3 g = game.SampleLevel(linear_clamp, uv, 0).rgb;
+    // The game plane only (never the interface): contrast-adaptive sharpening of the frame the
+    // title upscaled from half scale (`VICTORY_SHARPEN`, 5 taps, after vix0e0e/VIctory-LITE),
+    // and a black point that takes the milky lift out of the shadows (`VICTORY_DEHAZE`).
+    if (sharpen > 0.0) {
+        uint w, h;
+        game.GetDimensions(w, h);
+        float2 px = float2(1.0 / max(w, 1u), 1.0 / max(h, 1u));
+        float3 n = game.SampleLevel(linear_clamp, uv + float2(0.0, -px.y), 0).rgb;
+        float3 s = game.SampleLevel(linear_clamp, uv + float2(0.0, px.y), 0).rgb;
+        float3 e = game.SampleLevel(linear_clamp, uv + float2(px.x, 0.0), 0).rgb;
+        float3 wv = game.SampleLevel(linear_clamp, uv + float2(-px.x, 0.0), 0).rgb;
+        float3 lo = min(g, min(min(n, s), min(e, wv)));
+        float3 hi = max(g, max(max(n, s), max(e, wv)));
+        float3 amp = sqrt(saturate(min(lo, 1.0 - hi) / max(hi, 1e-4)));
+        float3 weight = amp * (-sharpen * 0.2);
+        g = saturate((g + (n + s + e + wv) * weight) / (1.0 + 4.0 * weight));
+    }
+    if (dehaze > 0.0) {
+        g = saturate((g - dehaze) / (1.0 - dehaze));
+    }
     float4 o = overlay.SampleLevel(linear_clamp, uv, 0);
     float3 c = straight != 0 ? lerp(g, o.rgb, o.a) : g * (1.0 - o.a) + o.rgb;
     return float4(c, 1.0);
@@ -62,6 +82,22 @@ pub(crate) struct Compose {
 pub(crate) fn on() -> bool {
     static ON: OnceLock<bool> = OnceLock::new();
     *ON.get_or_init(|| std::env::var_os("VICTORY_PLANES").is_none_or(|v| v != "0"))
+}
+
+/// `VICTORY_SHARPEN` (0 to 1, off when unset) and `VICTORY_DEHAZE` (a black point, 0 to 0.2,
+/// off when unset) for the game plane.
+fn picture() -> [f32; 2] {
+    static SET: OnceLock<[f32; 2]> = OnceLock::new();
+    *SET.get_or_init(|| {
+        let read = |name: &str, most: f32| {
+            std::env::var(name).ok().and_then(|v| v.trim().parse::<f32>().ok()).filter(|v| v.is_finite() && *v > 0.0).map_or(0.0, |v| v.min(most))
+        };
+        let set = [read("VICTORY_SHARPEN", 1.0), read("VICTORY_DEHAZE", 0.2)];
+        if set != [0.0, 0.0] {
+            tracing::info!(sharpen = set[0], dehaze = set[1], "game plane sharpening and black point (VICTORY_SHARPEN, VICTORY_DEHAZE)");
+        }
+        set
+    })
 }
 
 fn straight() -> bool {
@@ -218,6 +254,9 @@ impl Compose {
             let gpu = self.views.GetGPUDescriptorHandleForHeapStart().ptr + u64::from(2 * slot * self.view_step);
             list.SetGraphicsRootDescriptorTable(0, D3D12_GPU_DESCRIPTOR_HANDLE { ptr: gpu });
             list.SetGraphicsRoot32BitConstant(1, u32::from(straight()), 0);
+            let [sharpen, dehaze] = picture();
+            list.SetGraphicsRoot32BitConstant(1, sharpen.to_bits(), 1);
+            list.SetGraphicsRoot32BitConstant(1, dehaze.to_bits(), 2);
             list.SetPipelineState(&self.pipeline);
             list.OMSetRenderTargets(1, Some(&target), false, None);
             list.RSSetViewports(&[D3D12_VIEWPORT {

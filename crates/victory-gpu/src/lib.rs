@@ -37,6 +37,12 @@ mod drvwatch;
 #[cfg(windows)]
 mod fpsbox;
 #[cfg(windows)]
+mod framegen;
+#[cfg(windows)]
+mod residency;
+#[cfg(windows)]
+mod smallpool;
+#[cfg(windows)]
 mod stats;
 #[cfg(windows)]
 mod spread;

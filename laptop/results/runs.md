@@ -86,3 +86,22 @@ Already-queried ranges use a binary-search index while preserving the original s
 ## Periodic recheck of index-picked textures
 
 The diagnostic logs show the game rewriting about 5,000–9,000 index-picked textures after their first upload in a 300-second run. The warning stops after 200 lines, so its `changed=` field gives the total. Some changes were only caught at the last scheduled look, about 576 frames after upload. A change after that point stays stale on the card. Two 301-second diagnostic Fast runs used the same binary with fresh cache and save copies (`laptop/scripts/recheck-ab.ps1`). A was the preset. B added `VICTORY_HEAP_RECHECK_EVERY=200` and `VICTORY_RECHECK_SOON=1`. Texture preparation time was 9 vs 11 ms, so the extra looks are cheap. B reached a different cell, though, with 19,039 vs 5,241 queue slots and 29 vs 8 cutscene readings, and the player shirt rendered partly red and white at frame 2,100. Its 3.88 vs 5.48 fps and its 11.4-second worst stall are not comparable to A. The setting stays out of the preset. `new-session-report.ps1` now reports the real changed-texture total rather than the capped warning count.
+
+## 29 Nov: memory, fog and frame-generation tricks
+
+Four 301-second diagnostic Fast runs on the RTX 3050 Laptop 4 GB, same binary, fresh cache and save copies (`laptop/scripts/tricks-batch.ps1`):
+
+| Run | fps (last 40 world samples) | Card in use / budget | Peak shared | Worst stall | Stalls >0.9 s | Cutscene |
+|---|---|---|---|---|---|---|
+| Control | 3.22 | 4,234 / 3,368 MB | 5,270 MB | 7.6 s | 35 | 3.2 fps |
+| `VICTORY_SMALL_TEXTURES=1` | 3.45 | 3,954 MB | 5,022 MB | 4.0 s | 29 | 3.8 fps |
+| `VICTORY_RESIDENCY=1` | 3.40 | 4,071 MB | 4,276 MB | 2.2 s | 36 | 3.8 fps |
+| `VICTORY_VI_FRAMEGEN=1` (2x) | 2.06 | 4,134 MB | 5,410 MB | 2.6 s | 13 | 1.6 fps |
+
+- **Small textures:** 4 KiB placed alignment in shared 4 MiB heaps; 8,192 textures that would take 512 MiB committed took 176–179 MiB. The first version mixed sizes in a heap (292 MiB of heaps for 179 MiB of textures); heaps now hold one size each. Pages return after the submissions started before the texture's destruction have finished (a COM tracker attached with `SetPrivateDataInterface`).
+- **Residency 1** (targets high, sampled textures low) cut shared memory by about 1 GB and the worst stall, but had a 1.3–2 fps stretch where the window went white. Mode 2 (targets high only) is under test.
+- **Frame generation** (ported from felicienradio/cold-project-vi, interval cap raised from 100 to 500 ms) works, but at the 1920x1080 swap chain the GPU went from about 111 to 418 ms a frame. Not recommended on this card.
+- **Fog:** the near-air cap now uses the darker of room and surface light (trustno1-coder/VIctory-NVIDIA #1930) and NaN/inf froxels are zeroed (Dathinel b36adb7f); both always on. `VICTORY_AMBIENT_SETTLE=250,3` (Dathinel 62f16b92) makes the room light follow the clock instead of 25 frames. The player reported a sharper, less milky picture in the build with the always-on fixes.
+- **Picture:** `VICTORY_SHARPEN` (CAS, after vix0e0e/VIctory-LITE) and `VICTORY_DEHAZE` (black point) on the game plane only.
+
+All new switches are opt-in through the launcher: `-SmallTextures`, `-Residency 1|2`, `-Sharpen 0.5`, `-Dehaze 0.03`, `-AmbientSettle`, `-FrameGen`.

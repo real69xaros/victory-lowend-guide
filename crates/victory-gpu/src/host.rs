@@ -79,6 +79,17 @@ static RETIRED: Mutex<Vec<(u64, Retired)>> = Mutex::new(Vec::new());
 static STARTED: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 static FINISHED: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 
+/// Submissions started so far ([`crate::smallpool`]: pages of a texture destroyed now come back
+/// once this many have finished).
+pub(crate) fn submissions_started() -> u64 {
+    STARTED.load(Ordering::Acquire)
+}
+
+/// Submissions finished (waited for) so far.
+pub(crate) fn submissions_finished() -> u64 {
+    FINISHED.load(Ordering::Acquire)
+}
+
 /// Microseconds of a submission's preparing by part, since the frame-rate
 /// line last took them: the asking and the look under flights, the lists'
 /// steps, the flush of refreshes, the snapshots and the wait for card
@@ -10399,6 +10410,9 @@ fn swap_format(format: DXGI_FORMAT) -> Option<DXGI_FORMAT> {
 
 const BUFFERS: u32 = 2;
 
+/// Frame generation could not be made once ([`crate::framegen`]): not tried again.
+static FRAMEGEN_FAILED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
 struct Presenter {
     swap_chain: IDXGISwapChain3,
     width: u32,
@@ -10413,6 +10427,8 @@ struct Presenter {
     meter: Meter,
     /// The pass that blends a second present plane, once one is presented.
     compose: Option<crate::compose::Compose>,
+    /// `VICTORY_VI_FRAMEGEN=1`: frames made between the title's ([`crate::framegen`]).
+    framegen: Option<crate::framegen::FrameGen>,
 }
 
 /// The frame rate, shown in the window's caption every second and logged
@@ -10875,6 +10891,7 @@ impl Host {
                     // present of the Series S profile returned before it was drawn).
                     list.ResourceBarrier(&[transition(&back, D3D12_RESOURCE_STATE_PRESENT, D3D12_RESOURCE_STATE_COPY_DEST)]);
                     crate::fpsbox::draw(self, list, &back, (p.width, p.height, p.format));
+                    let generated = self.framegen_record(&mut p.framegen, p.format, (p.width, p.height), slot, read_now, list, &back);
                     // The frame captures (`VICTORY_CAPTURE`) of the blended planes: the
                     // two-plane present returned before they were read back too.
                     #[cfg(feature = "diagnostics")]
@@ -10902,6 +10919,9 @@ impl Host {
                         crate::capture::save_read_back(frame, &buffer, &footprint);
                     }
                     let _ = p.swap_chain.Present(0, DXGI_PRESENT(0));
+                    if let Some(g) = p.framegen.as_mut() {
+                        g.after_present(frame, generated);
+                    }
                     p.meter.frame(p.hwnd);
                     return Some(false);
                 }
@@ -10918,6 +10938,7 @@ impl Host {
             // The frame rate, into the corner of what is shown (not of the
             // title's own frame, which the lines below read back).
             crate::fpsbox::draw(self, list, &back, (width, height, format));
+            let generated = self.framegen_record(&mut p.framegen, p.format, (p.width, p.height), slot, read_now, list, &back);
             #[cfg(feature = "diagnostics")]
             let capture = crate::capture::wanted(frame)
                 .then(|| crate::capture::read_back(&self.device, list, texture))
@@ -10950,6 +10971,9 @@ impl Host {
             // first to report then looked as if the next call found it.
             // Said once (a status that is no error, as "occluded", is not).
             let shown = p.swap_chain.Present(0, DXGI_PRESENT(0));
+            if let Some(g) = p.framegen.as_mut() {
+                g.after_present(frame, generated);
+            }
             if shown.is_err() {
                 static ONCE: std::sync::Once = std::sync::Once::new();
                 ONCE.call_once(|| {
@@ -10962,6 +10986,99 @@ impl Host {
             #[cfg(not(feature = "diagnostics"))]
             Some(false)
         }
+    }
+
+    /// `VICTORY_VI_FRAMEGEN=1`: the frame in `back` (COPY_DEST before and after) kept, and the
+    /// first frame between the last and it drawn over `back`; the real one is shown later by the
+    /// pacer ([`crate::framegen`]). False when no frame was made (off, the first frame, a read-back).
+    fn framegen_record(
+        &self,
+        framegen: &mut Option<crate::framegen::FrameGen>,
+        format: DXGI_FORMAT,
+        size: (u32, u32),
+        slot: Option<usize>,
+        read_now: bool,
+        list: &ID3D12GraphicsCommandList,
+        back: &ID3D12Resource,
+    ) -> bool {
+        if !crate::framegen::on() || read_now {
+            return false;
+        }
+        if framegen.as_ref().is_some_and(|g| !g.fits(format, size)) {
+            *framegen = None;
+        }
+        if framegen.is_none() && !FRAMEGEN_FAILED.load(Ordering::Relaxed) {
+            match crate::framegen::FrameGen::new(self, format, size) {
+                Ok(g) => *framegen = Some(g),
+                Err(e) => {
+                    FRAMEGEN_FAILED.store(true, Ordering::Relaxed);
+                    tracing::warn!(error = %e, "no frame generation");
+                }
+            }
+        }
+        match framegen.as_mut().map(|g| g.record(self, slot.map_or(0, |i| i + 1), list, back)) {
+            Some(Ok(made)) => made,
+            Some(Err(e)) => {
+                tracing::warn!(error = %e, "a frame was not generated");
+                false
+            }
+            None => false,
+        }
+    }
+
+    /// The pacer's turn ([`crate::framegen`]), step `step` of `times` after the title's frame
+    /// `number`: before the last, the frame at (step+1)/times of the way to it; the last, the real
+    /// frame, held while those were shown. False (and nothing) if a newer frame came meanwhile.
+    pub(crate) fn show_step(&self, number: u64, step: u32, times: u32) -> bool {
+        let mut presenter = self.presenter.lock().unwrap_or_else(|e| e.into_inner());
+        let Some(p) = presenter.as_mut() else {
+            return false;
+        };
+        let Some(g) = p.framegen.as_mut() else {
+            return false;
+        };
+        if g.held != number {
+            return false;
+        }
+        if g.held_list.is_none() {
+            match self.new_list() {
+                Ok(list) => {
+                    list.close();
+                    g.held_list = Some(list);
+                }
+                Err(_) => return false,
+            }
+        }
+        let real = step + 1 >= times;
+        // SAFETY: our swap chain and list (its last run was waited for); the frame is ours.
+        unsafe {
+            let index = p.swap_chain.GetCurrentBackBufferIndex();
+            let Ok(back) = p.swap_chain.GetBuffer::<ID3D12Resource>(index) else {
+                return false;
+            };
+            let Some(list) = g.held_list.take() else {
+                return false;
+            };
+            list.reset();
+            if real {
+                g.record_held(&list.list, &back);
+            } else if let Err(e) = g.record_step(self, &list.list, &back, (step + 1) as f32 / times as f32) {
+                tracing::warn!(error = %e, "a frame between was not generated");
+            }
+            list.close();
+            let _ = self.submit(&[&list], false);
+            g.held_list = Some(list);
+            let _ = p.swap_chain.Present(0, DXGI_PRESENT(0));
+        }
+        if !real {
+            return true;
+        }
+        g.held = 0;
+        let shown = crate::framegen::MADE[1].fetch_add(1, Ordering::Relaxed) + 1;
+        if shown.is_multiple_of(600) {
+            tracing::info!(made = crate::framegen::MADE[0].load(Ordering::Relaxed), shown, "frame generation: frames made, real frames shown after them");
+        }
+        true
     }
 
     fn presenter(
@@ -11008,6 +11125,7 @@ impl Host {
                 hwnd,
                 meter: Meter::new(),
                 compose: None,
+                framegen: None,
             })
         }
     }

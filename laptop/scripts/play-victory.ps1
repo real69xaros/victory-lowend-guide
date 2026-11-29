@@ -31,7 +31,7 @@ param(
   [ValidateSet('Low', 'Medium', 'Full')][string]$Quality = 'Low',
   [switch]$SeriesX, [switch]$FullRes, [switch]$Sharp, [switch]$Fast, [switch]$Lowest,
   [switch]$LowVRAM, [switch]$Release, [switch]$TexturePool,
-  [switch]$ResidentMips, [switch]$CopyBatch, [switch]$TraceUploadOverlaps, [switch]$Report, [string]$Symptom,
+  [switch]$ResidentMips, [switch]$CopyBatch, [switch]$TraceUploadOverlaps, [switch]$Report, [string]$Symptom, [switch]$SmallTextures, [ValidateSet(0,1,2)][int]$Residency = 0, [ValidateRange(0.0,1.0)][double]$Sharpen = 0, [ValidateRange(0.0,0.2)][double]$Dehaze = 0, [switch]$AmbientSettle, [switch]$FrameGen, [ValidateRange(2,10)][int]$FrameGenX = 2,
   [string]$Game = 'D:\Games\xbox-dump\game_scarlett_master.exe',
   [string]$FastBuildDir = 'C:\vi\victory-build-dath9',
   [string]$SaveSource = 'C:\vi\victory-data',
@@ -97,6 +97,19 @@ if ($Fast) {
   if ($ResidentMips) { $s.VICTORY_RESIDENT_MIP_RANGE = '1' }
   if ($CopyBatch) { $s.VICTORY_CARD_SYNC_BATCH = '1' }
   if ($TraceUploadOverlaps) { $s.VICTORY_TRACE_UPLOAD_OVERLAPS = '1' }
+  # 29 Nov opt-in tricks (see laptop/results/runs.md):
+  # 4 KiB placement of small textures (same textures, less VRAM)
+  if ($SmallTextures) { $s.VICTORY_SMALL_TEXTURES = '1' }
+  # residency priorities: 1 = targets high, sampled textures low; 2 = targets high only
+  if ($Residency) { $s.VICTORY_RESIDENCY = "$Residency" }
+  # contrast-adaptive sharpening and a black point on the game image (not the HUD)
+  if ($Sharpen -gt 0) { $s.VICTORY_SHARPEN = "$Sharpen" }
+  if ($Dehaze -gt 0) { $s.VICTORY_DEHAZE = "$Dehaze" }
+  # the room-light average follows the clock, not the frame count (fog cap no longer lags at 5 fps)
+  if ($AmbientSettle) { $s.VICTORY_AMBIENT_SETTLE = '250,3' }
+  # frames generated between the game's own (cold-project-vi): smoother motion, +half a frame of lag,
+  # costly on a 4 GB laptop at 1080p (GPU 111 -> 418 ms in one test)
+  if ($FrameGen -or $PSBoundParameters.ContainsKey('FrameGenX')) { $s.VICTORY_VI_FRAMEGEN = '1'; $s.VICTORY_VI_FRAMEGEN_X = "$FrameGenX" }
   foreach ($k in $s.Keys) { Set-Item "Env:$k" $s[$k] }
   $argv = @('run', ('"{0}"' -f $Game), '--execute', '--console', 'series-s')
   $p = Start-Process -FilePath $exe -ArgumentList $argv -WorkingDirectory $WorkDir -NoNewWindow -PassThru -RedirectStandardError "$run\log.txt" -ErrorAction Stop

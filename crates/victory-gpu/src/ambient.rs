@@ -112,6 +112,42 @@ fn air() -> f32 {
     })
 }
 
+/// How the slow mean of the light around follows the frames
+/// (`VICTORY_AMBIENT_SETTLE=<time constant in ms>[,<jump factor>]`, e.g. `250,3`; unset or 0:
+/// 0.04 of the way a frame, 25 frames: 4-6 s at 4-6 frames a second, so after a door or a cut
+/// the room's light, and the air's cap that follows it, lagged and the veil came through). Set,
+/// it is the same share of the way a second whatever the frame rate, and a change by more than
+/// the jump factor (3 when not given; 0: none) is taken at once. Dathinel/victory-4gb 62f16b92
+/// (from avatarmanz/VIctory-7900XTX b4ba4bbb, 9576c45f).
+fn settle() -> Option<[f32; 2]> {
+    static SET: OnceLock<Option<[f32; 2]>> = OnceLock::new();
+    *SET.get_or_init(|| parse_settle(&std::env::var("VICTORY_AMBIENT_SETTLE").unwrap_or_default()))
+}
+
+fn parse_settle(set: &str) -> Option<[f32; 2]> {
+    let mut parts = set.split(',').map(|p| p.trim().parse::<f32>().ok());
+    let ms = parts.next().flatten().filter(|v| v.is_finite() && *v > 0.0)?;
+    let jump = parts.next().flatten().filter(|v| v.is_finite() && *v >= 0.0).unwrap_or(3.0);
+    Some([ms, jump])
+}
+
+/// The share of the way the slow mean goes in a frame of `ms`.
+fn follow(ms: f32) -> f32 {
+    settle().map_or(0.04, |[constant, _]| 1.0 - (-ms / constant).exp())
+}
+
+/// Milliseconds since the last call (the mean's keeping, once a frame).
+fn frame_ms() -> f32 {
+    static LAST: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    let now = crate::host::now_ms();
+    let last = LAST.swap(now, std::sync::atomic::Ordering::Relaxed);
+    match now.saturating_sub(last) {
+        0 => 1.0,
+        dt if last == 0 || dt > 1000 => 33.0,
+        dt => dt as f32,
+    }
+}
+
 /// Strength and radius of the creases' shade.
 fn shade() -> [f32; 2] {
     static SET: OnceLock<[f32; 2]> = OnceLock::new();
@@ -137,7 +173,7 @@ const SOURCE: &str = r#"
 cbuffer Set : register(b0) {
     float level; float constant; float strength; float radius;
     float near; float tan_y; uint width; uint height;
-    float follow; float most; float air; float unused;
+    float follow; float most; float air; float jump;
 };
 Texture2D<float> depth : register(t0);
 // Cells: the light they send out (then, at CELLS, the slow mean), from
@@ -179,7 +215,11 @@ void mean() {
     for (uint i = 0; i < CELLS; i++) sum += cells[i].rgb;
     float4 was = cells[CELLS];
     float3 now = sum / CELLS;
-    cells[CELLS] = float4(was.a > 0.0 ? lerp(was.rgb, now, follow) : now, 1.0);
+    // (`jump` > 0: a change of more than that factor either way is followed at once, as a
+    // new room is.)
+    float a = max(dot(now, LUMA), 1e-5), b = max(dot(was.rgb, LUMA), 1e-5);
+    float share = (jump > 0.0 && max(a / b, b / a) > jump) ? 1.0 : follow;
+    cells[CELLS] = float4(was.a > 0.0 ? lerp(was.rgb, now, share) : now, 1.0);
 }
 #endif
 
@@ -241,9 +281,17 @@ void clear_air(uint3 at : SV_DispatchThreadID) {
     uint at0 = (q.y * PX + q.x) * 3;
     float3 seen_there = float3(points[at0].w, points[at0 + 1].w, points[at0 + 2].w);
     float far = float(at.z) / float(d);
-    float cap = air * lerp(dot(cells[CELLS].rgb, LUMA), dot(seen_there, LUMA), far);
+    // Near the camera the air in front of a dark surface is held to that surface's light too,
+    // not only the room's (UI, a lamp or outdoor history raised it: a milky veil indoors).
+    // trustno1-coder/VIctory-NVIDIA #1930 (dheerajc8073), issue #1395.
+    float seen_luma = max(dot(seen_there, LUMA), 0.0);
+    float room = min(max(dot(cells[CELLS].rgb, LUMA), 0.0), seen_luma);
+    float cap = air * lerp(room, seen_luma, far);
     float3 c = scattered[at];
     float has = dot(c, LUMA);
+    // A NaN or infinite froxel passes no comparison and is summed along every view ray through
+    // it (black or white patches in the room): zeroed. Dathinel/victory-4gb b36adb7f.
+    if (isnan(has) || isinf(has)) { scattered[at] = 0.0; return; }
     if (has > cap) scattered[at] = c * (cap / has);
 }
 #endif
@@ -458,7 +506,13 @@ pub(crate) fn after(list: &HostList, role: Role, views: &Views) -> bool {
     }
     words[6] = views.size[0];
     words[7] = views.size[1];
-    words[8] = 0.04f32.to_bits();
+    // (The mean alone reads these two; the clock is asked at its keeping only.)
+    if role == Role::Radiance {
+        words[8] = follow(frame_ms()).to_bits();
+        words[11] = settle().map_or(0.0, |[_, jump]| jump).to_bits();
+    } else {
+        words[8] = 0.04f32.to_bits();
+    }
     words[9] = 4.0f32.to_bits();
     words[10] = air().to_bits();
     let l = &list.list;
