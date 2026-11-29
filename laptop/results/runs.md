@@ -160,3 +160,13 @@ After the overlap fix the card is the limit: 120 ms a frame of lists (92% busy b
 | RS: render scale 0.42 | 151 | 4.92 | 94 ms |
 
 None beat K: the card's time does not follow the pixel count.
+
+## 29 Nov: batch 11, our own card passes
+
+| Run | Send-and-hash lists | Compare lists | Usual frame (framelog means) | fps |
+|---|---|---|---|---|
+| K2 (K set) | 12.0-13.6 ms | 7.8-9.4 ms | 129-145 ms | 5.14 |
+| CB: + `CARD_SYNC_BATCH=1` | 6.1-6.6 ms | 8.5-9.3 ms | 140-157 ms | 5.50 |
+| CH: + `CARD_HASH_LEN=1` + `CARD_HASH_WIDE=1` | 2.2-3.3 ms | 2.1-3.6 ms | 108-140 ms | 5.79 |
+
+Captures at frames 2100 and 2400 match; the corner box shows the card at 73-75 % instead of 87-90 %. The three switches are now in the launcher's `-Fast` set.

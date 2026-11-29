@@ -105,6 +105,9 @@ if ($Fast) {
     # reads ahead of flights stay on: title buffer copies of GPU results take the frame before's
     # instead of waiting (batch 9: settles 115.7 -> 0 ms, 230 -> 138 ms a frame)
     $s.VICTORY_FILL_AHEAD_KEEP = '1'
+    # our card passes batched, hashed over the title buffer's bytes only, a group a piece
+    # (batch 11: send-and-hash + compare 22 -> 5-7 ms of the card a frame, GPU 87 -> 74 %)
+    $s.VICTORY_CARD_SYNC_BATCH = '1'; $s.VICTORY_CARD_HASH_LEN = '1'; $s.VICTORY_CARD_HASH_WIDE = '1'
     if (!$PSBoundParameters.ContainsKey('Sharpen')) { $Sharpen = 0.5 }
     if (!$PSBoundParameters.ContainsKey('Dehaze')) { $Dehaze = 0.03 }
   }

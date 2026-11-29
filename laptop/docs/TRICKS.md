@@ -99,3 +99,4 @@ Status: **kept** (in the preset or a launcher switch worth using), **opt-in** (w
 | 74 | Anisotropy capped at 4x (`VICTORY_MAX_ANISO=4`) | opt-in | 148 vs 138 ms a frame, within noise |
 | 75 | Shadow atlas 1024 (`VICTORY_LOW_SHADOWS=1024`) on the K set | dropped | 148 ms |
 | 76 | Render scale 0.42 on the K set | dropped | 151 ms; the card's wait did not shrink: its 120 ms a frame are compute work (98 ms the title's lists, 22 ms ours), not pixels |
+| 77 | Our card passes: `CARD_SYNC_BATCH=1` + `CARD_HASH_LEN=1` + `CARD_HASH_WIDE=1` | **kept, -Fast default** | send-and-hash 13 -> 2-3 ms, compare 8-9 -> 2-4 ms of the card a frame; usual frame 108-140 ms; GPU 87 -> 74 %; captures correct |
