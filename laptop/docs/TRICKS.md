@@ -95,4 +95,4 @@ Status: **kept** (in the preset or a launcher switch worth using), **opt-in** (w
 | 70 | Window grid 256 KiB + tails | opt-in for low RAM | windows -770 MB, peak shared 4,326 MB, but copies 251 MB a frame (4.19 fps) |
 | 71 | Close other apps (RAM state) | kept | the same settings ran 4.84 fps or 3.96 fps depending on how much RAM Windows had paged out before the run |
 | 72 | Frame generation: async pacer submit and half-size motion search | next | the synchronous pacer submit drains the GPU queue each generated frame |
-| 73 | CPU/GPU overlap (prepare the next submission while the card draws) | next | the frame is prepare + GPU + copy-back in turn: about 80 + 80 + 30 ms |
+| 73 | CPU/GPU overlap: reads ahead of flights kept on (`VICTORY_FILL_AHEAD_KEEP=1`) | **kept, -Fast default** | the 2 waits a frame for title buffer copies of GPU results went 115.7 -> 0 ms; 230 -> 138 ms a frame, 3.58 -> 5.64 fps; frames 1800 and 2400 correct |

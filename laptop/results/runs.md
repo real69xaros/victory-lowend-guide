@@ -136,3 +136,14 @@ Single runs reach different parts of the opening, so fps differences under about
 | W2: G3 + 256 KiB windows + tails | 4.19 | 3,945 MB | 4,326 MB | 23 | windows 1,965 MB (-770), copies 251 MB a frame |
 
 Page faults follow the copy time closely (about 3,500 faults: 30 ms; 6,000-7,600: 55-80 ms). They come from title memory Windows has trimmed: of 15 GB private, 6-7 GB is in RAM.
+
+## 29 Nov: batch 9, CPU/GPU overlap
+
+With the relay on, the frame still waited twice for the card: two title buffer copies (2 KiB and 20 KiB) read what an earlier submission's shaders wrote, into memory no shader writes. The host does such copies on the CPU, so it waited for the flights to land first. Reading ahead of flights already existed for these copies, but it turned itself off for the rest of the run the first time a read missed a flight's write (a warning in every log). `VICTORY_FILL_AHEAD_KEEP=1` keeps it on: such a copy takes the GPU's result of the frame before.
+
+| Run | Waits for title memory reads | ms a frame (last 12 samples) | fps | Copies | Stalls >0.9 s |
+|---|---|---|---|---|---|
+| G5 (G3 set) | 115.7 ms a frame | 230 | 3.58 | 85 ms | 27 |
+| K (G3 + `FILL_AHEAD_KEEP=1`) | 0 | 138 | 5.64 | 40 ms | 25 |
+
+Captures at frames 1800 (yard cutscene) and 2400 (cell window, 7.3 fps / 137 ms in the corner box) show the scene drawn correctly. The launcher's `-Fast` now sets it.

@@ -4012,6 +4012,13 @@ mod fill_ahead {
 
     static READ: Mutex<Option<HashMap<usize, Piece>>> = Mutex::new(None);
 
+    /// `VICTORY_FILL_AHEAD_KEEP=1`: a read ahead that missed a flight's write does not turn
+    /// reading ahead off ([`wrote`]).
+    fn keep() -> bool {
+        static ON: OnceLock<bool> = OnceLock::new();
+        *ON.get_or_init(|| std::env::var_os("VICTORY_FILL_AHEAD_KEEP").is_some_and(|v| v == "1"))
+    }
+
     pub(super) fn on() -> bool {
         static ON: OnceLock<bool> = OnceLock::new();
         *ON.get_or_init(|| std::env::var_os("VICTORY_FILL_WAIT").is_none_or(|v| v != "1")) && !WAIT.load(Relaxed)
@@ -4072,6 +4079,15 @@ mod fill_ahead {
             }
             let n = COUNT[2].fetch_add(1, Relaxed) + 1;
             let first = now.iter().zip(&new[a - at..b - at]).position(|(x, y)| x != y).unwrap_or(0);
+            // `VICTORY_FILL_AHEAD_KEEP=1`: reads ahead go on regardless; such a read takes the GPU's
+            // result of the frame before (as an emulator's late readback does) instead of every
+            // later one waiting for the flights: two waits a frame, 57 ms, in the 4 GB runs.
+            if keep() {
+                if n.is_power_of_two() {
+                    tracing::info!(n, "a read ahead of a flight took the bytes from before it (VICTORY_FILL_AHEAD_KEEP: reads ahead go on)");
+                }
+                return;
+            }
             if !WAIT.swap(true, Relaxed) {
                 tracing::warn!(
                     "a fill of upload memory read {} bytes at {from:#x} in frame {read_in} ahead of a flight whose shaders changed \

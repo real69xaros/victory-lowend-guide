@@ -102,6 +102,9 @@ if ($Fast) {
   # -NoTricks: the earlier preset.
   if (!$NoTricks) {
     $SmallTextures = $true; $UploadGuard = $true; $AmbientSettle = $true
+    # reads ahead of flights stay on: title buffer copies of GPU results take the frame before's
+    # instead of waiting (batch 9: settles 115.7 -> 0 ms, 230 -> 138 ms a frame)
+    $s.VICTORY_FILL_AHEAD_KEEP = '1'
     if (!$PSBoundParameters.ContainsKey('Sharpen')) { $Sharpen = 0.5 }
     if (!$PSBoundParameters.ContainsKey('Dehaze')) { $Dehaze = 0.03 }
   }
