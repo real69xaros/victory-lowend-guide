@@ -182,3 +182,11 @@ Captures at frames 2100 and 2400 match; the corner box shows the card at 73-75 %
 Batch 12 (current set, no frame generation): control F2 139 ms (framelog means 98-136 ms); `WIDE_REFRESH=1` 185 ms (preparing 62-80 ms); `+WIDE_BACK=1` 149 ms; `+PARALLEL_REFRESH=1` 223 ms. Dropped.
 
 VIctory-LITE code review: its v5 "-40 ms GPU" is the 41 bvh_skinning + 4 light-probe skips (no gain / black surfaces here); v5.3's gain is CARD_BUFFERS_MB 256 -> 512 (ours is 1024). Ported its placed-view normalisation and a length-only raw view clamp; a 301 s run on the current set was stable at 140 ms.
+
+## 29 Nov: named card profile, GI skips, wave lowering
+
+Card time by pipeline with names (per frame, metering on): CS_Primary_RegisterAllocationRequests 4.2 ms, CS_Primary_PrefilterAndIntegrateIrradianceSH 3.8, CS_Primary_SpatialFilter 3.0, CS_TAA2_Resolve 2.9, CS_Primary_ShadeCopy 2.8, CS_ScreenProbes_TemporalResolve_ReflectiveCaustics 2.6, MS_VS_TransformD 2.4, MS_VS_CascadeShadows_draw 2.3, then a long tail (cascade shadows about 8-10 ms in all, screen probes about 5 ms, Primary probes about 15 ms).
+
+Batch 13: skipping the screen-probe BVH traces and ray-request evaluation left the title's lists at about 105 ms and brought flicker; skipping Primary ShadeVerify and SpatialFilter gave 73-95 ms of title lists in some samples with a correct capture, but that run was under RAM pressure (0.5 GB free).
+
+Wave lowering: `victory translate --warm` of the 26 heaviest hashes with `VICTORY_WAVE_WHY=1`: 25 translate straight to 32-lane waves; one retries and takes the exact "without skips" 32-lane form. The barrier-using wave-wide form is limited to the five `VICTORY_WAVE_WIDE_ONLY` programs, none of them in the heavy list. The remaining card time is the translated code itself, not the wave form.

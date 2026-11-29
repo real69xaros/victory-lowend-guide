@@ -104,6 +104,22 @@ pub(crate) fn kept() -> [u64; 7] {
     ]
 }
 
+/// `VICTORY_SHADER_NAMES=1`: each container's name (the `XS_..._Wrapped` text in it) beside the
+/// hash the log names it by, once per container: to read the card meter's pipelines by name.
+fn log_name(stage: &str, hash: &str, bytes: &[u8]) {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    if !*ON.get_or_init(|| std::env::var_os("VICTORY_SHADER_NAMES").is_some_and(|v| v == "1")) {
+        return;
+    }
+    const TAIL: &[u8] = b"_Wrapped";
+    let ident = |b: u8| b.is_ascii_alphanumeric() || b == b'_';
+    let found = bytes.windows(TAIL.len()).position(|w| w == TAIL).and_then(|at| {
+        let start = bytes[..at].iter().rposition(|b| !ident(*b)).map_or(0, |i| i + 1);
+        std::str::from_utf8(&bytes[start..at + TAIL.len()]).ok()
+    });
+    tracing::info!(stage, hash, name = found.unwrap_or("?"), "shader name");
+}
+
 /// The shared container for `bytes`.
 fn shader(stage: &'static str, bytes: &[u8]) -> Arc<Shader> {
     let full = blake3::hash(bytes);
@@ -112,6 +128,7 @@ fn shader(stage: &'static str, bytes: &[u8]) -> Arc<Shader> {
         .get_or_insert_with(HashMap::new)
         .entry(*full.as_bytes())
         .or_insert_with(|| {
+            log_name(stage, &full.to_hex()[..16], bytes);
             KEPT[0].fetch_add(1, std::sync::atomic::Ordering::Relaxed);
             KEPT[1].fetch_add(bytes.len() as u64, std::sync::atomic::Ordering::Relaxed);
             Arc::new(Shader {
