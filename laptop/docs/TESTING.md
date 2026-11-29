@@ -78,3 +78,5 @@ Post the commit, GPU + VRAM, CPU, RAM, Windows build, the switches, and `report.
 Run diagnostic `-Fast -CopyBatch` to group card-buffer copies, state transitions and hash passes. Compare against plain Fast in the same scene and cache state.
 
 Run diagnostic `-Fast -TraceUploadOverlaps` to log when an upload reaches submission after a host write was recorded for the same resource. The warning is rate-limited and appears in `-Report`. It is a clue for flicker because recording order alone does not establish GPU execution order. The diagnostic does not suppress copies.
+
+Use `-Fast -ResidentMips` to enable the experimental resident-mip range. The descriptor rebuild pass combines repeated notifications for a texture address and reads the latest mip range once per pass. A 181-second RTX 3050 Laptop run completed with 4,183 rebuilds and three repeated address notifications coalesced by the last milestone. This check did not establish an FPS gain.

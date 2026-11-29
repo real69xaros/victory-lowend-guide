@@ -1834,13 +1834,25 @@ impl HostHeap {
             }
             return 0;
         }
-        let starts = std::mem::take(&mut *RESHOWN.lock().unwrap_or_else(|e| e.into_inner()));
+        let mut starts = std::mem::take(&mut *RESHOWN.lock().unwrap_or_else(|e| e.into_inner()));
         if starts.is_empty() {
             return 0;
         }
+        // Only the latest resident mip state matters when remaking a view.
+        // Multiple transitions at the same address share this rebuild.
+        static COALESCED: AtomicU64 = AtomicU64::new(0);
+        let requested = starts.len();
+        starts.sort_unstable();
+        starts.dedup();
+        if requested != starts.len() {
+            COALESCED.fetch_add((requested - starts.len()) as u64, Relaxed);
+        }
         let slots: Vec<u32> = {
             let placed = self.placed.lock().unwrap_or_else(|e| e.into_inner());
-            starts.iter().flat_map(|&start| placed.slots_at(start)).collect()
+            starts.iter()
+                .filter_map(|start| placed.by_start.get(start))
+                .flat_map(|span| span.1.iter().copied())
+                .collect()
         };
         let made = self.made.lock().unwrap_or_else(|e| e.into_inner());
         let mut remade = 0;
@@ -1867,11 +1879,12 @@ impl HostHeap {
         if (before + remade as u64) / 1024 != before / 1024 {
             tracing::info!(
                 "view slots of textures with levels on demand made again, since the start: {}, {} of them while a submission was in flight \
-                 (a list already sent may have been reading the slot); {} passes put off for that (VICTORY_VIEWS_REMADE_QUIET=1: {})",
+                 (a list already sent may have been reading the slot); {} passes put off for that (VICTORY_VIEWS_REMADE_QUIET=1: {}); {} duplicate address notifications coalesced",
                 before + remade as u64,
                 VIEWS_REMADE[1].load(Relaxed),
                 VIEWS_REMADE[2].load(Relaxed),
-                if views_remade_quiet() { "on" } else { "off" }
+                if views_remade_quiet() { "on" } else { "off" },
+                COALESCED.load(Relaxed)
             );
         }
         remade
