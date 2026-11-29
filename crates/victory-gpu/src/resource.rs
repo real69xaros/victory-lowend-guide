@@ -1181,6 +1181,62 @@ pub(crate) static KINDS: [std::sync::atomic::AtomicU64; 7] =
 static TEXTURES: std::sync::Mutex<std::collections::BTreeSet<usize>> =
     std::sync::Mutex::new(std::collections::BTreeSet::new());
 
+/// The host copies of the title's render targets, depth and unordered-access textures, for the
+/// memory line: their count and bytes on the card, and the title memory they cover with overlaps
+/// counted once (each taken as its host size from its title address). The console places many
+/// transient targets in the same memory; the host makes each its own committed texture, so the
+/// difference is what sharing memory between them could give back.
+#[cfg(windows)]
+pub(crate) fn target_census() {
+    let mut n = 0u64;
+    let mut bytes = 0u64;
+    let mut spans: Vec<(u64, u64)> = Vec::new();
+    let mut largest: Vec<(u64, String)> = Vec::new();
+    {
+        let table = textures();
+        for &at in table.iter() {
+            // SAFETY: a texture leaves the table (under this lock) before it is freed.
+            let r = unsafe { &*(at as *const Resource) };
+            if fills(&r.desc) {
+                continue;
+            }
+            let Ok(made) = r.host.made.try_lock() else { continue };
+            let Some((host, _)) = made.as_ref() else { continue };
+            n += 1;
+            bytes += host.bytes;
+            let d = &r.desc;
+            largest.push((host.bytes, format!("{}x{}x{} f{} mips {} flags {:#x}", d.width, d.height, d.depth_or_array_size, d.format, d.mip_levels, d.flags)));
+            let start = r.data() as u64;
+            if start != 0 {
+                spans.push((start, start + host.bytes));
+            }
+        }
+    }
+    spans.sort_unstable();
+    let mut covered = 0u64;
+    let mut end = 0u64;
+    for (from, to) in spans {
+        let from = from.max(end);
+        if to > from {
+            covered += to - from;
+            end = to;
+        }
+    }
+    tracing::info!(
+        targets = n,
+        host_mb = bytes >> 20,
+        title_memory_mb = covered >> 20,
+        "render targets, depth and unordered-access textures with host copies: their bytes on the card, and the title memory they lie in (overlaps once)"
+    );
+    static LISTED: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    if n >= 600 && LISTED.fetch_add(1, std::sync::atomic::Ordering::Relaxed) % 12 == 0 {
+        largest.sort_unstable_by(|a, b| b.0.cmp(&a.0));
+        for (b, what) in largest.iter().take(16) {
+            tracing::info!("  largest target: {} MB {what}", b >> 20);
+        }
+    }
+}
+
 #[cfg(windows)]
 fn textures() -> std::sync::MutexGuard<'static, std::collections::BTreeSet<usize>> {
     TEXTURES.lock().unwrap_or_else(|e| e.into_inner())

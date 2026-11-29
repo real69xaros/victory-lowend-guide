@@ -31,7 +31,7 @@ param(
   [ValidateSet('Low', 'Medium', 'Full')][string]$Quality = 'Low',
   [switch]$SeriesX, [switch]$FullRes, [switch]$Sharp, [switch]$Fast, [switch]$Lowest,
   [switch]$LowVRAM, [switch]$Release, [switch]$TexturePool,
-  [switch]$ResidentMips, [switch]$CopyBatch, [switch]$TraceUploadOverlaps, [switch]$Report, [string]$Symptom, [switch]$SmallTextures, [ValidateSet(0,1,2)][int]$Residency = 0, [ValidateRange(0.0,1.0)][double]$Sharpen = 0, [ValidateRange(0.0,0.2)][double]$Dehaze = 0, [switch]$AmbientSettle, [switch]$UploadGuard, [switch]$NoTricks, [switch]$FrameGen, [ValidateRange(2,10)][int]$FrameGenX = 2,
+  [switch]$ResidentMips, [switch]$CopyBatch, [switch]$TraceUploadOverlaps, [switch]$Report, [string]$Symptom, [switch]$SmallTextures, [ValidateSet(0,1,2)][int]$Residency = 0, [ValidateRange(0.0,1.0)][double]$Sharpen = 0, [ValidateRange(0.0,0.2)][double]$Dehaze = 0, [switch]$AmbientSettle, [switch]$UploadGuard, [switch]$NoTricks, [switch]$NoFrameGen, [switch]$FrameGen, [ValidateRange(2,10)][int]$FrameGenX = 2,
   [string]$Game = 'D:\Games\xbox-dump\game_scarlett_master.exe',
   [string]$FastBuildDir = 'C:\vi\victory-build-dath9',
   [string]$SaveSource = 'C:\vi\victory-data',
@@ -108,6 +108,9 @@ if ($Fast) {
     # our card passes batched, hashed over the title buffer's bytes only, a group a piece
     # (batch 11: send-and-hash + compare 22 -> 5-7 ms of the card a frame, GPU 87 -> 74 %)
     $s.VICTORY_CARD_SYNC_BATCH = '1'; $s.VICTORY_CARD_HASH_LEN = '1'; $s.VICTORY_CARD_HASH_WIDE = '1'
+    # frame generation 2x with the pacer sent ahead (fgA: real frames 139 -> 143 ms, about twice as many
+    # shown); -NoFrameGen leaves it off
+    if (!$NoFrameGen) { $FrameGen = $true }
     if (!$PSBoundParameters.ContainsKey('Sharpen')) { $Sharpen = 0.5 }
     if (!$PSBoundParameters.ContainsKey('Dehaze')) { $Dehaze = 0.03 }
   }

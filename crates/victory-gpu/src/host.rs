@@ -627,6 +627,7 @@ fn video_memory_line() {
         then[3] >> 20,
         now[4].saturating_sub(then[4]) >> 20,
     );
+    crate::resource::target_census();
 }
 
 /// Whether the card's memory is looked at between the memory lines
@@ -11137,15 +11138,19 @@ impl Host {
         if g.held != number {
             return false;
         }
-        if g.held_list.is_none() {
-            match self.new_list() {
+        // A list of the ring whose last flight has finished, or a new one.
+        let finished = FINISHED.load(Ordering::Acquire);
+        let slot = match g.ring.iter().position(|(_, flown)| *flown <= finished) {
+            Some(i) => i,
+            None => match self.new_list() {
                 Ok(list) => {
                     list.close();
-                    g.held_list = Some(list);
+                    g.ring.push((list, 0));
+                    g.ring.len() - 1
                 }
                 Err(_) => return false,
-            }
-        }
+            },
+        };
         let real = step + 1 >= times;
         // SAFETY: our swap chain and list (its last run was waited for); the frame is ours.
         unsafe {
@@ -11153,9 +11158,7 @@ impl Host {
             let Ok(back) = p.swap_chain.GetBuffer::<ID3D12Resource>(index) else {
                 return false;
             };
-            let Some(list) = g.held_list.take() else {
-                return false;
-            };
+            let (list, _) = g.ring.swap_remove(slot);
             list.reset();
             if real {
                 g.record_held(&list.list, &back);
@@ -11163,8 +11166,8 @@ impl Host {
                 tracing::warn!(error = %e, "a frame between was not generated");
             }
             list.close();
-            let _ = self.submit(&[&list], false);
-            g.held_list = Some(list);
+            let flown = self.execute_own(&list);
+            g.ring.push((list, flown));
             let _ = p.swap_chain.Present(0, DXGI_PRESENT(0));
         }
         if !real {

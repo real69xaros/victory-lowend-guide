@@ -94,9 +94,11 @@ Status: **kept** (in the preset or a launcher switch worth using), **opt-in** (w
 | 69 | Window grid 1 MiB + tails (`VICTORY_WINDOW_KB=1024`, `WINDOW_TAILS=1`) | dropped | windows 2,442 MB, copies 95 -> 169 MB a frame |
 | 70 | Window grid 256 KiB + tails | opt-in for low RAM | windows -770 MB, peak shared 4,326 MB, but copies 251 MB a frame (4.19 fps) |
 | 71 | Close other apps (RAM state) | kept | the same settings ran 4.84 fps or 3.96 fps depending on how much RAM Windows had paged out before the run |
-| 72 | Frame generation: async pacer submit and half-size motion search | next | the synchronous pacer submit drains the GPU queue each generated frame |
+| 72 | Frame generation 2x with the pacer sent ahead and a 74-shift search | **kept, -Fast default** (`-NoFrameGen` off) | real frames 139 -> 143 ms (was +300 ms with the synchronous pacer); 2,079 frames made for 1,800 real: about twice as many shown |
 | 73 | CPU/GPU overlap: reads ahead of flights kept on (`VICTORY_FILL_AHEAD_KEEP=1`) | **kept, -Fast default** | the 2 waits a frame for title buffer copies of GPU results went 115.7 -> 0 ms; 230 -> 138 ms a frame, 3.58 -> 5.64 fps; frames 1800 and 2400 correct |
 | 74 | Anisotropy capped at 4x (`VICTORY_MAX_ANISO=4`) | opt-in | 148 vs 138 ms a frame, within noise |
 | 75 | Shadow atlas 1024 (`VICTORY_LOW_SHADOWS=1024`) on the K set | dropped | 148 ms |
 | 76 | Render scale 0.42 on the K set | dropped | 151 ms; the card's wait did not shrink: its 120 ms a frame are compute work (98 ms the title's lists, 22 ms ours), not pixels |
 | 77 | Our card passes: `CARD_SYNC_BATCH=1` + `CARD_HASH_LEN=1` + `CARD_HASH_WIDE=1` | **kept, -Fast default** | send-and-hash 13 -> 2-3 ms, compare 8-9 -> 2-4 ms of the card a frame; usual frame 108-140 ms; GPU 87 -> 74 %; captures correct |
+| 78 | Render target aliasing by title address | dropped before writing | census: 738 targets, 1,174 MB on the card over 1,108 MB of distinct title memory: about 60 MB to gain |
+| 79 | Release build on the current set | not adopted | 135 vs 139 ms (within noise); diagnostics needed for -Report and captures |

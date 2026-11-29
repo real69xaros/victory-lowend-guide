@@ -170,3 +170,9 @@ None beat K: the card's time does not follow the pixel count.
 | CH: + `CARD_HASH_LEN=1` + `CARD_HASH_WIDE=1` | 2.2-3.3 ms | 2.1-3.6 ms | 108-140 ms | 5.79 |
 
 Captures at frames 2100 and 2400 match; the corner box shows the card at 73-75 % instead of 87-90 %. The three switches are now in the launcher's `-Fast` set.
+
+## 29 Nov: render target census, release build, frame generation again
+
+- Census (new memory-line entry): 738 render targets, depth and unordered-access textures with host copies take 1,174 MB on the card and lie in 1,108 MB of distinct title memory, so aliasing by address would give back about 60 MB. Largest: a 3840x2160 depth target (63 MB) and two 3840x2160 RGBA8 targets (31 MB each) of the 4K interface plane, six 2048x2048 targets with 12 levels (21 MB each); the rest 1-16 MB each.
+- Release build of the current tree on the current set: 135 ms a frame over the last 20 samples against 139 ms for the diagnostics build.
+- Frame generation 2x with the pacer's lists sent as flights (a ring, reused after their submission finished) and 74 search shifts instead of 274: real frames 143 ms against 139 ms without it; 2,079 frames made for 1,800 real ones shown. Now in the -Fast set (`-NoFrameGen` turns it off).

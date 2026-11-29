@@ -92,14 +92,16 @@ void match_blocks(uint3 id : SV_DispatchThreadID) {
         b[i] = luma(newer.Load(int3(min(origin + int2((i & 3) * 2, (i >> 2) * 2), last), 0)).rgb);
     float best = cost(b, origin, int2(0, 0), last);
     int2 found = int2(0, 0);
-    for (int y = -28; y <= 28; y += 4)
-        for (int x = -28; x <= 28; x += 4) {
+    // Coarse 7x7 at a step of 8 over +-24, then +-2 around the best (74 shifts; it was 15x15 at a
+    // step of 4 then +-3: 274, the larger part of the generated frame's card time).
+    for (int y = -24; y <= 24; y += 8)
+        for (int x = -24; x <= 24; x += 8) {
             float c = cost(b, origin, int2(x, y), last);
             if (c < best) { best = c; found = int2(x, y); }
         }
     int2 around = found;
-    for (int y2 = -3; y2 <= 3; y2++)
-        for (int x2 = -3; x2 <= 3; x2++) {
+    for (int y2 = -4; y2 <= 4; y2 += 2)
+        for (int x2 = -4; x2 <= 4; x2 += 2) {
             int2 d = around + int2(x2, y2);
             float c = cost(b, origin, d, last);
             if (c < best) { best = c; found = d; }
@@ -166,8 +168,10 @@ pub(crate) struct FrameGen {
     /// A heap of 8 views for each presenter list slot (as [`crate::compose::Composer`]).
     views: Vec<ID3D12DescriptorHeap>,
     step: u32,
-    /// The list the pacer shows the held frame with.
-    pub(crate) held_list: Option<HostList>,
+    /// The pacer's lists sent ahead, with the submission each last flew as: one is reset only
+    /// once that has finished (sent as flights, not waited for: a synchronous submission per
+    /// generated frame drained the card's queue, 111 -> 418 ms of card a frame at 1080p).
+    pub(crate) ring: Vec<(HostList, u64)>,
     /// The number of the frame held for the pacer (the newest real one).
     pub(crate) held: u64,
     last_real: Option<Instant>,
@@ -261,7 +265,7 @@ impl FrameGen {
                 motion,
                 views: Vec::new(),
                 step: device.GetDescriptorHandleIncrementSize(D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV),
-                held_list: None,
+                ring: Vec::new(),
                 held: 0,
                 last_real: None,
                 interval: Duration::from_millis(33),
