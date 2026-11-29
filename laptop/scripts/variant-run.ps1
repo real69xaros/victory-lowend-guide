@@ -3,6 +3,10 @@
 param([Parameter(Mandatory)][string]$Name, [string]$Exe = 'C:\vi\victory-build-dath9\diag\victory.exe',
       [hashtable]$Set = @{}, [int]$Seconds = 181, [string]$Keys, [string]$Frames)
 $ErrorActionPreference = 'Stop'
+# One test at a time: a named system mutex every run takes (two batches started the game twice on 29 Nov).
+$mutex = New-Object System.Threading.Mutex($false, 'Global\VictoryTestRun')
+if (-not $mutex.WaitOne([TimeSpan]::FromMinutes(30))) { throw 'Another test run holds the lock' }
+try {
 for ($i = 0; $i -lt 60 -and (Get-Process victory -ErrorAction SilentlyContinue); $i++) { Start-Sleep -Seconds 1 }
 if (Get-Process victory, cargo, rustc -ErrorAction SilentlyContinue) { throw 'Game or build active' }
 $code = 'C:\vi'
@@ -32,3 +36,4 @@ Get-Process victory -ErrorAction SilentlyContinue | Stop-Process -Force
 Start-Sleep -Seconds 5
 Remove-Item -Recurse -Force $base -ErrorAction SilentlyContinue
 Write-Output "done vt-$name"
+} finally { $mutex.ReleaseMutex(); $mutex.Dispose() }

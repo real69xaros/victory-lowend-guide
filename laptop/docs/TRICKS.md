@@ -111,3 +111,6 @@ Status: **kept** (in the preset or a launcher switch worth using), **opt-in** (w
 | 86 | Skip screen-probe BVH traces + ray-request evaluation | dropped | title lists unchanged (~105 ms), flicker seen by the player |
 | 87 | Skip Primary probe ShadeVerify + SpatialFilter | dropped | repeated with a matched control (9 GB free): title lists 87-103 vs 73-100 ms, 156 vs 160 ms a frame: noise |
 | 88 | Cheaper wave64 -> wave32 lowering | not needed | of the 26 heaviest shaders, 25 translate straight to wave32 and one takes the exact "without skips" form; the wave-wide (barrier) form is used by 5 programs, none hot |
+| 89 | Streamed-out textures kept 8 s (`VICTORY_TEXTURE_KEEP_MS=8000`) | **kept, -Fast default** | walking test: frames >250 ms 115 -> 26, >0.9 s 2 -> 0, worst 9.4 -> 0.42 s, median 149 -> 142 ms; captures correct |
+| 90 | One test at a time (named mutex in variant-run.ps1) | kept | two batches had started the game twice |
+| 91 | cool_fox #164 compact committed mip fallback | not ported | needs cool_fox's held-levels system, absent from this tree |

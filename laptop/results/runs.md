@@ -190,3 +190,12 @@ Card time by pipeline with names (per frame, metering on): CS_Primary_RegisterAl
 Batch 13: skipping the screen-probe BVH traces and ray-request evaluation left the title's lists at about 105 ms and brought flicker; skipping Primary ShadeVerify and SpatialFilter gave 73-95 ms of title lists in some samples with a correct capture, but that run was under RAM pressure (0.5 GB free).
 
 Wave lowering: `victory translate --warm` of the 26 heaviest hashes with `VICTORY_WAVE_WHY=1`: 25 translate straight to 32-lane waves; one retries and takes the exact "without skips" 32-lane form. The barrier-using wave-wide form is limited to the five `VICTORY_WAVE_WIDE_ONLY` programs, none of them in the heavy list. The remaining card time is the translated code itself, not the wave form.
+
+## 29 Nov: walking test (W held 420-700 s, a turn every 10 s, 720 s runs)
+
+| Run | Standing median | Walking median | Walking prep / copies | Frames >250 ms walking | >0.9 s | Worst |
+|---|---|---|---|---|---|---|
+| MV0 (-Fast set, keep 2 s) | 138 ms | 149 ms | 60 / 31 ms (66 MB) | 115 | 2 | 9.4 s |
+| MVK (+ `TEXTURE_KEEP_MS=8000`) | 140 ms | 142 ms | 50 / 26 ms (56 MB) | 26 | 0 | 0.42 s |
+
+Turning the camera let textures go after 2 s off screen; coming back uploaded them again. With the small-texture pool there is room to keep them 8 s. Walking captures at frames 4200 and 4800 show the cell fully loaded at 7.0-7.2 fps.

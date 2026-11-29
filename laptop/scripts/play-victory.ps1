@@ -108,6 +108,8 @@ if ($Fast) {
     # our card passes batched, hashed over the title buffer's bytes only, a group a piece
     # (batch 11: send-and-hash + compare 22 -> 5-7 ms of the card a frame, GPU 87 -> 74 %)
     $s.VICTORY_CARD_SYNC_BATCH = '1'; $s.VICTORY_CARD_HASH_LEN = '1'; $s.VICTORY_CARD_HASH_WIDE = '1'
+    # streamed-out textures kept 8 s instead of 2 (walking test: stutters >250 ms 115 -> 26, worst 9.4 -> 0.42 s)
+    $s.VICTORY_TEXTURE_KEEP_MS = '8000'
     # frame generation stays opt-in (-FrameGen): at about 7 real fps the frames between show their guesses
     # and input feels later (player, 29 Nov)
     if (!$PSBoundParameters.ContainsKey('Sharpen')) { $Sharpen = 0.5 }
