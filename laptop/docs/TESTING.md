@@ -71,3 +71,10 @@ Post the commit, GPU + VRAM, CPU, RAM, Windows build, the switches, and `report.
   trustno1's `SOFT_VIEWS=copies`).
 - Letting the CPU prepare the next frame while the card draws this one (the real ceiling).
 - fxceless #1279 grouped `VirtualProtect` (lost the device in its own tests), GromX0 view-entry recycling, Marvisak #3438 lazy commit.
+
+
+## Copy batching and texture overlap experiments
+
+Run diagnostic `-Fast -CopyBatch` to group card-buffer copies, state transitions and hash passes. Compare against plain Fast in the same scene and cache state.
+
+Run diagnostic `-Fast -TraceUploadOverlaps` to log when an upload reaches submission after a host write was recorded for the same resource. The warning is rate-limited and appears in `-Report`. It is a clue for flicker because recording order alone does not establish GPU execution order. The diagnostic does not suppress copies.

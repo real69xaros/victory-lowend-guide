@@ -31,7 +31,7 @@ param(
   [ValidateSet('Low', 'Medium', 'Full')][string]$Quality = 'Low',
   [switch]$SeriesX, [switch]$FullRes, [switch]$Sharp, [switch]$Fast, [switch]$Lowest,
   [switch]$LowVRAM, [switch]$Release, [switch]$TexturePool,
-  [switch]$Report, [string]$Symptom,
+  [switch]$CopyBatch, [switch]$TraceUploadOverlaps, [switch]$Report, [string]$Symptom,
   [string]$Game = 'D:\Games\xbox-dump\game_scarlett_master.exe',
   [string]$FastBuildDir = 'C:\vi\victory-build-dath9',
   [string]$SaveSource = 'C:\vi\victory-data',
@@ -41,6 +41,9 @@ param(
   [string]$RunsDir = 'C:\vi\runs',
   [string]$WorkDir = (Join-Path $PSScriptRoot '..\..')
 )
+if (($CopyBatch -or $TraceUploadOverlaps) -and (!$Fast -or $Release)) {
+  throw '-CopyBatch and -TraceUploadOverlaps require diagnostic -Fast.'
+}
 if ($Report) {
   & (Join-Path $PSScriptRoot 'new-session-report.ps1') -RunsDir $RunsDir -Symptom $Symptom
   return
@@ -91,6 +94,8 @@ if ($Fast) {
     $s.VICTORY_STAGING_POOL = '1'
     $s.VICTORY_STAGING_POOL_MB = '48'
   }
+  if ($CopyBatch) { $s.VICTORY_CARD_SYNC_BATCH = '1' }
+  if ($TraceUploadOverlaps) { $s.VICTORY_TRACE_UPLOAD_OVERLAPS = '1' }
   foreach ($k in $s.Keys) { Set-Item "Env:$k" $s[$k] }
   $argv = @('run', ('"{0}"' -f $Game), '--execute', '--console', 'series-s')
   $p = Start-Process -FilePath $exe -ArgumentList $argv -WorkingDirectory $WorkDir -NoNewWindow -PassThru -RedirectStandardError "$run\log.txt" -ErrorAction Stop

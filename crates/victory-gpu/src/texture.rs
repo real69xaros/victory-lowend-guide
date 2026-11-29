@@ -807,6 +807,24 @@ pub(crate) fn upload(list: &HostList, resource: This, texture: &ID3D12Resource) 
         // SAFETY: an open list; both locations name live resources.
         unsafe { list.list.CopyTextureRegion(&to, 0, 0, 0, &from, None) };
     }
+    // A host write may have been recorded after this upload. Report the
+    // overlap without altering the list: recording order alone cannot say
+    // which copy reached the queue first.
+    static TRACE_UPLOAD_OVERLAPS: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    if *TRACE_UPLOAD_OVERLAPS.get_or_init(|| {
+        std::env::var_os("VICTORY_TRACE_UPLOAD_OVERLAPS").is_some_and(|v| v == "1")
+    }) {
+        let resource = resource as usize;
+        list.defer_host(move || {
+            if host_wrote(resource) {
+                static OVERLAPS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+                let count = OVERLAPS.fetch_add(1, Relaxed) + 1;
+                if count <= 20 || count.is_power_of_two() {
+                    tracing::warn!(count, "texture upload overlaps a recorded host write");
+                }
+            }
+        });
+    }
     // When the list is submitted, its copy takes what the staging buffer
     // holds by then: noted before the check below, which sets `dirty`
     // again if it detiles (the next list then uploads once more).

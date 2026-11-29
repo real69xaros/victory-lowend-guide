@@ -28,6 +28,7 @@ $signals = [ordered]@{
     'Texture upload deferred for room' = 'textures picked by index: the card has no room'
     'Texture changed after upload' = 'texture picked by index changed after its upload'
     'Copy skipped after mip reduction' = 'copy with a texture whose host copy leaves out levels skipped'
+    'Texture upload overlaps a recorded host write' = 'texture upload overlaps a recorded host write'
     'Texture detile failed' = 'texture not detiled'
     'Allocation failed' = '0x8007000E|out of memory'
 }
