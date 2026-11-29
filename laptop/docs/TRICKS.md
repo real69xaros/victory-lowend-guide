@@ -114,3 +114,6 @@ Status: **kept** (in the preset or a launcher switch worth using), **opt-in** (w
 | 89 | Streamed-out textures kept 8 s (`VICTORY_TEXTURE_KEEP_MS=8000`) | **kept, -Fast default** | walking test: frames >250 ms 115 -> 26, >0.9 s 2 -> 0, worst 9.4 -> 0.42 s, median 149 -> 142 ms; captures correct |
 | 90 | One test at a time (named mutex in variant-run.ps1) | kept | two batches had started the game twice |
 | 91 | cool_fox #164 compact committed mip fallback | not ported | needs cool_fox's held-levels system, absent from this tree |
+| 92 | Textures kept 20 s | dropped | walking: >250 ms 123 (vs 26 at 8 s), worst 1.6 s, card 4,132 MB; it reached a lighter part of the route (2,802 draws), which looked smoother |
+| 93 | `VICTORY_LIGHT_REFRESH=1` again (on the current set) | dropped | walking 153 vs 142 ms, >250 ms 166 vs 26, and the player saw wrong shadows and lighting (buffers left stale) |
+| 94 | Tejvardhan-717/Project-VIsion | nothing to port | launcher over jmehru/victory-amd-rx9070 aae8d6c; its settings (HOLD/PATCH, WINDOW_KB 256 + tails, RT miss) are ones tested here; numbers are on an RTX 4050 6 GB |

@@ -7,6 +7,9 @@ $f = @{ VICTORY_SMALL_TEXTURES = '1'; VICTORY_AMBIENT_SETTLE = '250,3'; VICTORY_
 $variants = [ordered]@{
   MV0 = $f.Clone()
   MVK = $f.Clone() + @{ VICTORY_TEXTURE_KEEP_MS = '8000' }
+  MV20 = $f.Clone() + @{ VICTORY_TEXTURE_KEEP_MS = '20000' }
+  MLOD = $f.Clone() + @{ VICTORY_TEXTURE_KEEP_MS = '8000'; VICTORY_LOD_SCALE = '0.35'; VICTORY_SMALL_CULL = '2.5'; VICTORY_VEHICLE_LOD_BIAS = '0.5' }
+  MLR = $f.Clone() + @{ VICTORY_TEXTURE_KEEP_MS = '8000'; VICTORY_LIGHT_REFRESH = '1' }
 }
 foreach ($v in $variants.Keys) {
   if ($Only -notcontains $v) { continue }

@@ -199,3 +199,13 @@ Wave lowering: `victory translate --warm` of the 26 heaviest hashes with `VICTOR
 | MVK (+ `TEXTURE_KEEP_MS=8000`) | 140 ms | 142 ms | 50 / 26 ms (56 MB) | 26 | 0 | 0.42 s |
 
 Turning the camera let textures go after 2 s off screen; coming back uploaded them again. With the small-texture pool there is room to keep them 8 s. Walking captures at frames 4200 and 4800 show the cell fully loaded at 7.0-7.2 fps.
+
+## 30 Nov: walking test, keep 20 s and light refresh
+
+| Run | Standing median | Walking median | Walking draws | >250 ms | >0.9 s | Worst | Card MB |
+|---|---|---|---|---|---|---|---|
+| MVK (keep 8 s, the -Fast default) | 140 | 142 | 4,493 | 26 | 0 | 0.42 s | 3,949 |
+| MV20 (keep 20 s) | 150 | 135 | 2,802 | 123 | 2 | 1.6 s | 4,132 |
+| MLR (keep 8 s + `LIGHT_REFRESH=1`) | 152 | 153 | 4,465 | 166 | 1 | 1.26 s | 4,098 |
+
+`laptop/scripts/walk-report.py` prints these from a walking-test log.
