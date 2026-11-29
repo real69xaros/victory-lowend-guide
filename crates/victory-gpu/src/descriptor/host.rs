@@ -983,6 +983,26 @@ pub(crate) fn is_texture_view(view: &View) -> bool {
     }
 }
 
+/// The elements of a raw buffer view of `len` bytes at `offset` in `buffer`, cut to the buffer's
+/// end (`VICTORY_RAW_VIEW_CLAMP=0`: as asked). A view past the end is an invalid descriptor (a
+/// device removal on some drivers); one that starts past the end reads zeros (`None`). After
+/// VIctory-NVIDIA aec85efb via vix0e0e/VIctory-LITE; unlike there, an offset off the 16-byte grid
+/// is left as it was made before.
+fn raw_elements(buffer: &ID3D12Resource, offset: u64, len: u64) -> Option<u32> {
+    let want = (len / 4).clamp(1, u64::from(u32::MAX));
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    if !*ON.get_or_init(|| std::env::var_os("VICTORY_RAW_VIEW_CLAMP").is_none_or(|v| v != "0")) {
+        return Some(want as u32);
+    }
+    // SAFETY: a live resource.
+    let words = unsafe { buffer.GetDesc() }.Width / 4;
+    let first = offset / 4;
+    if first >= words {
+        return None;
+    }
+    Some(want.min(words - first) as u32)
+}
+
 /// Buffer views left null because the host would refuse them
 /// ([`buffer_view_ok`]), since the start.
 pub(crate) static REFUSED_VIEWS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
@@ -2226,7 +2246,10 @@ impl HostHeap {
     /// the host placed after the buffer.
     pub(crate) fn raw_at(&self, index: u32, buffer: &ID3D12Resource, offset: u64, len: u64) {
         let Some(host) = host() else { return };
-        let elements = (len / 4).clamp(1, u64::from(u32::MAX)) as u32;
+        let Some(elements) = raw_elements(buffer, offset, len) else {
+            self.null_raw_at(index);
+            return;
+        };
         let desc = D3D12_SHADER_RESOURCE_VIEW_DESC {
             Format: DXGI_FORMAT_R32_TYPELESS,
             ViewDimension: D3D12_SRV_DIMENSION_BUFFER,
@@ -2261,7 +2284,10 @@ impl HostHeap {
     /// reaching whatever the host placed after the buffer.
     pub(crate) fn raw_uav_at(&self, index: u32, buffer: &ID3D12Resource, offset: u64, len: u64) {
         let Some(host) = host() else { return };
-        let elements = (len / 4).clamp(1, u64::from(u32::MAX)) as u32;
+        let Some(elements) = raw_elements(buffer, offset, len) else {
+            self.null_raw_uav_at(index);
+            return;
+        };
         let desc = D3D12_UNORDERED_ACCESS_VIEW_DESC {
             Format: DXGI_FORMAT_R32_TYPELESS,
             ViewDimension: D3D12_UAV_DIMENSION_BUFFER,

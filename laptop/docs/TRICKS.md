@@ -102,3 +102,8 @@ Status: **kept** (in the preset or a launcher switch worth using), **opt-in** (w
 | 77 | Our card passes: `CARD_SYNC_BATCH=1` + `CARD_HASH_LEN=1` + `CARD_HASH_WIDE=1` | **kept, -Fast default** | send-and-hash 13 -> 2-3 ms, compare 8-9 -> 2-4 ms of the card a frame; usual frame 108-140 ms; GPU 87 -> 74 %; captures correct |
 | 78 | Render target aliasing by title address | dropped before writing | census: 738 targets, 1,174 MB on the card over 1,108 MB of distinct title memory: about 60 MB to gain |
 | 79 | Release build on the current set | not adopted | 135 vs 139 ms (within noise); diagnostics needed for -Report and captures |
+| 80 | Parallel preparing: `WIDE_REFRESH`, `+WIDE_BACK`, `+PARALLEL_REFRESH` | dropped | 185 / 149 / 223 ms vs 139 ms: preparing grew (contention) |
+| 81 | Placed-view normalisation (VIctory-NVIDIA 4eead678/144aca0f via VIctory-LITE f2340228) | kept, always on (`VICTORY_PLACED_NORMAL=0` off) | stops the placed-shape table growing on padding garbage (long sessions); 301 s run stable, 140 ms |
+| 82 | Raw buffer views cut to the buffer's end (`VICTORY_RAW_VIEW_CLAMP=0` off) | kept, always on | invalid descriptors past the end; offsets off the 16-byte grid left as before |
+| 83 | VIctory-LITE TARGET_SWEEP | not ported | census: 712 targets, 0 placed, 0 idle 30 s: nothing to free in this scene |
+| 84 | VIctory-LITE other switches (idle trims, CARD_AWAKE, LIBRARY_IDLE_MS, ...) | not ported | code review: idle memory only, or no effect as written; LITE's fps came from the bvh_skinning/light-probe skips |

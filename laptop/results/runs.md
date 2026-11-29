@@ -176,3 +176,9 @@ Captures at frames 2100 and 2400 match; the corner box shows the card at 73-75 %
 - Census (new memory-line entry): 738 render targets, depth and unordered-access textures with host copies take 1,174 MB on the card and lie in 1,108 MB of distinct title memory, so aliasing by address would give back about 60 MB. Largest: a 3840x2160 depth target (63 MB) and two 3840x2160 RGBA8 targets (31 MB each) of the 4K interface plane, six 2048x2048 targets with 12 levels (21 MB each); the rest 1-16 MB each.
 - Release build of the current tree on the current set: 135 ms a frame over the last 20 samples against 139 ms for the diagnostics build.
 - Frame generation 2x with the pacer's lists sent as flights (a ring, reused after their submission finished) and 74 search shifts instead of 274: real frames 143 ms against 139 ms without it; 2,079 frames made for 1,800 real ones shown. Now in the -Fast set (`-NoFrameGen` turns it off).
+
+## 29 Nov: batch 12 and VIctory-LITE review
+
+Batch 12 (current set, no frame generation): control F2 139 ms (framelog means 98-136 ms); `WIDE_REFRESH=1` 185 ms (preparing 62-80 ms); `+WIDE_BACK=1` 149 ms; `+PARALLEL_REFRESH=1` 223 ms. Dropped.
+
+VIctory-LITE code review: its v5 "-40 ms GPU" is the 41 bvh_skinning + 4 light-probe skips (no gain / black surfaces here); v5.3's gain is CARD_BUFFERS_MB 256 -> 512 (ours is 1024). Ported its placed-view normalisation and a length-only raw view clamp; a 301 s run on the current set was stable at 140 ms.
