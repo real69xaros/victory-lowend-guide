@@ -124,3 +124,15 @@ All new switches are opt-in through the launcher: `-SmallTextures`, `-Residency 
 | LD: G3 + LOD 0.35, cull 2.5, vehicle 0.5, shadows 1024 | 3.07 | 4,065 MB | 5,099 MB | 35 | draws rose in this scene |
 
 Single runs reach different parts of the opening, so fps differences under about 0.5 are noise; card memory and empty-texture counts are steadier.
+
+## 29 Nov: batches 6-8
+
+| Run | fps | Card in use | Peak shared | Stalls >0.9 s | Notes |
+|---|---|---|---|---|---|
+| P: G3 + 9 GB hard working-set minimum | 0.7-1.9 (cut short) | | | | page faults 20,000-85,000 a frame |
+| G4: G3 again, right after P | 3.96 | 3,886 MB | 4,644 MB | 37 | about 48,000 faults per long frame: RAM still paged out |
+| U: G3 + list upload pool | 4.91 | 3,889 MB | 5,100 MB | 16 | copies 48 ms |
+| W1: G3 + 1 MiB windows + tails | 4.03 | 4,066 MB | 5,320 MB | 32 | copies 169 MB a frame |
+| W2: G3 + 256 KiB windows + tails | 4.19 | 3,945 MB | 4,326 MB | 23 | windows 1,965 MB (-770), copies 251 MB a frame |
+
+Page faults follow the copy time closely (about 3,500 faults: 30 ms; 6,000-7,600: 55-80 ms). They come from title memory Windows has trimmed: of 15 GB private, 6-7 GB is in RAM.

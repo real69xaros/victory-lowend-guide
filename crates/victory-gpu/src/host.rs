@@ -5,7 +5,7 @@
 //! (unless `VICTORY_LATE_WAIT=1`, see [`late`]);
 //! overlap them with per-submission fences once more than clears run.
 
-use std::sync::atomic::{AtomicU32, Ordering};
+use std::sync::atomic::{AtomicU32, AtomicU64, Ordering};
 use std::sync::{Mutex, OnceLock};
 
 use windows::Win32::Foundation::{HANDLE, HWND, LPARAM, LRESULT, RECT, WPARAM};
@@ -2372,6 +2372,34 @@ impl<T> Spare<T> {
 /// Scratch chunks no list holds.
 static SPARE: Mutex<Spare<Chunk>> = Mutex::new(Spare::new());
 
+// List uploads have a different lifetime and size distribution from scratch.
+// Adapted from Mskh's cool_fox e67fe80. Keep the experiment off by default.
+const LIST_UPLOAD_MAX: u64 = 8 << 20;
+const LIST_UPLOAD_IDLE_MAX: u64 = 48 << 20;
+static LIST_UPLOAD_SPARE: Mutex<Spare<(ID3D12Resource, usize)>> = Mutex::new(Spare::new());
+static LIST_UPLOAD_STATS: [AtomicU64; 6] = [const { AtomicU64::new(0) }; 6];
+
+fn list_upload_pool() -> bool {
+    static ON: OnceLock<bool> = OnceLock::new();
+    *ON.get_or_init(|| std::env::var_os("VICTORY_LIST_UPLOAD_POOL").is_some_and(|v| v == "1"))
+}
+
+fn list_upload_profile() -> bool {
+    static ON: OnceLock<bool> = OnceLock::new();
+    *ON.get_or_init(|| std::env::var_os("VICTORY_LIST_UPLOAD_PROFILE").is_some_and(|v| v == "1"))
+}
+
+fn log_list_uploads() {
+    if !list_upload_profile() {
+        return;
+    }
+    let [allocations, hits, requested, allocate_us, reuse_us, failures] =
+        LIST_UPLOAD_STATS.each_ref().map(|v| v.swap(0, Ordering::Relaxed));
+    let idle_bytes = LIST_UPLOAD_SPARE.lock().unwrap_or_else(|e| e.into_inner()).bytes;
+    tracing::info!(allocations, hits, requested, allocate_us, reuse_us, failures, idle_bytes,
+        "list upload window");
+}
+
 /// A scratch chunk of `size` bytes: one kept ([`SPARE`]) or a new one.
 fn take_chunk(host: &Host, size: u64) -> Option<Chunk> {
     if scratch_pool()
@@ -3137,6 +3165,7 @@ struct Deferred {
     /// Destination, source, bytes.
     copies: Vec<Step>,
     uploads: Vec<ID3D12Resource>,
+    pooled_uploads: Vec<((ID3D12Resource, usize), u64)>,
     /// The bytes of `uploads` (counted in [`ALIVE`] while they are held).
     upload_bytes: u64,
     /// Host objects the list's commands name (pipelines, root signatures,
@@ -3194,8 +3223,20 @@ impl Deferred {
 
 impl Drop for Deferred {
     fn drop(&mut self) {
-        ALIVE[6].fetch_sub(self.uploads.len() as u64, Ordering::Relaxed);
+        ALIVE[6].fetch_sub((self.uploads.len() + self.pooled_uploads.len()) as u64, Ordering::Relaxed);
         ALIVE[7].fetch_sub(self.upload_bytes, Ordering::Relaxed);
+        if !self.pooled_uploads.is_empty() {
+            let mut released = Vec::new();
+            {
+                let mut spare = LIST_UPLOAD_SPARE.lock().unwrap_or_else(|e| e.into_inner());
+                for (upload, bytes) in self.pooled_uploads.drain(..) {
+                    if let Some(upload) = spare.give(upload, bytes, LIST_UPLOAD_IDLE_MAX) {
+                        released.push(upload);
+                    }
+                }
+            }
+            drop(released);
+        }
     }
 }
 
@@ -8966,10 +9007,49 @@ impl HostList {
     /// reset.
     ///
     /// shortcut: one buffer per copy; pool them once uploads are frequent.
-    pub(crate) fn upload(&self, host: &Host, size: u64) -> Option<(ID3D12Resource, *mut u8)> {
-        let (buffer, data) = host.upload_buffer(size)?;
+    pub(crate) fn upload(&self, host: &Host, size: u64, partial_fill: bool) -> Option<(ID3D12Resource, *mut u8)> {
+        let bucket = (list_upload_pool() && (1..=LIST_UPLOAD_MAX).contains(&size))
+            .then(|| size.max(4096).next_power_of_two());
+        let time = list_upload_profile().then(std::time::Instant::now);
+        if time.is_some() {
+            LIST_UPLOAD_STATS[2].fetch_add(size, Ordering::Relaxed);
+        }
+        let reused = bucket.and_then(|bucket| LIST_UPLOAD_SPARE.lock().unwrap_or_else(|e| e.into_inner()).take(bucket));
+        let (buffer, data, bucket) = if let Some((buffer, data)) = reused {
+            let data = data as *mut u8;
+            if partial_fill {
+                // Sparse title reads can leave holes alone. A reused upload
+                // must have the same zero contents in those holes as a fresh one.
+                unsafe { std::ptr::write_bytes(data, 0, size as usize) };
+            }
+            if let Some(time) = time {
+                LIST_UPLOAD_STATS[1].fetch_add(1, Ordering::Relaxed);
+                LIST_UPLOAD_STATS[4].fetch_add(time.elapsed().as_micros() as u64, Ordering::Relaxed);
+            }
+            (buffer, data, bucket)
+        } else {
+            let allocated = host.upload_buffer(bucket.unwrap_or(size)).map(|(b, p)| (b, p, bucket))
+                .or_else(|| bucket.filter(|&bucket| bucket != size)
+                    .and_then(|_| host.upload_buffer(size)).map(|(b, p)| (b, p, None)));
+            if let Some(time) = time {
+                LIST_UPLOAD_STATS[0].fetch_add(1, Ordering::Relaxed);
+                LIST_UPLOAD_STATS[3].fetch_add(time.elapsed().as_micros() as u64, Ordering::Relaxed);
+                if allocated.is_none() {
+                    LIST_UPLOAD_STATS[5].fetch_add(1, Ordering::Relaxed);
+                }
+            }
+            allocated?
+        };
         name_frame(&buffer, || format!("list upload {size:#x}"));
-        self.deferred().hold_upload(buffer.clone(), size);
+        let mut deferred = self.deferred();
+        if let Some(bytes) = bucket {
+            ALIVE[6].fetch_add(1, Ordering::Relaxed);
+            ALIVE[7].fetch_add(bytes, Ordering::Relaxed);
+            deferred.upload_bytes += bytes;
+            deferred.pooled_uploads.push(((buffer.clone(), data as usize), bytes));
+        } else {
+            deferred.hold_upload(buffer.clone(), size);
+        }
         Some((buffer, data))
     }
 
@@ -10716,6 +10796,7 @@ impl Meter {
             #[cfg(feature = "diagnostics")]
             {
                 crate::copystat::log(std::mem::take(&mut self.copy_stats_frames) as f64);
+                log_list_uploads();
                 for (why, n) in drops.iter().take(40) {
                     tracing::info!(
                         "dropped {:.1}/frame without a host pipeline: {why}",

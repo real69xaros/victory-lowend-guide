@@ -89,3 +89,10 @@ Status: **kept** (in the preset or a launcher switch worth using), **opt-in** (w
 | 64 | Faster texture queue (384 MB / 250 ms a frame) | dropped | GPU 147 ms, frames to 580 ms, loading not faster (game copies are the limit) |
 | 65 | Textures shown empty for want of room, as a flicker metric | kept | control 1,144 on average, 0 with small textures |
 | 66 | 1 MiB small-texture heaps instead of 4 MiB | kept | 396 MiB of heaps for 321 MiB (640 MiB committed); card 3,738 MB, the lowest of all runs |
+| 67 | Working set pinned with a 9 GB hard minimum (`pin-ws.ps1`) | dropped | page faults 3-7k -> 20-85k a frame, 0.7-1.9 fps: the rest of a 16 GB system is squeezed |
+| 68 | List upload pool (Mskh cool_fox e67fe80, `VICTORY_LIST_UPLOAD_POOL=1`) | opt-in | about 100 buffers / 5 MB reused per window; 4.91 fps, 16 stalls, within run noise |
+| 69 | Window grid 1 MiB + tails (`VICTORY_WINDOW_KB=1024`, `WINDOW_TAILS=1`) | dropped | windows 2,442 MB, copies 95 -> 169 MB a frame |
+| 70 | Window grid 256 KiB + tails | opt-in for low RAM | windows -770 MB, peak shared 4,326 MB, but copies 251 MB a frame (4.19 fps) |
+| 71 | Close other apps (RAM state) | kept | the same settings ran 4.84 fps or 3.96 fps depending on how much RAM Windows had paged out before the run |
+| 72 | Frame generation: async pacer submit and half-size motion search | next | the synchronous pacer submit drains the GPU queue each generated frame |
+| 73 | CPU/GPU overlap (prepare the next submission while the card draws) | next | the frame is prepare + GPU + copy-back in turn: about 80 + 80 + 30 ms |
