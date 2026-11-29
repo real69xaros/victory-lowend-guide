@@ -210,3 +210,4 @@ Turning the camera let textures go after 2 s off screen; coming back uploaded th
 
 `laptop/scripts/walk-report.py` prints these from a walking-test log.
 | MLOD (keep 8 s + LOD 0.35, cull 2.5, vehicle 0.5) | 145 | 153 | 4,560 | 137 | 3 | 12.2 s | 4,083 |
+| M540 (keep 8 s + 960x540 output) | 137 | 142 | 4,586 | 15 | 0 | 0.32 s | 3,980 |
