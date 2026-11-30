@@ -80,9 +80,15 @@ The matched diagnostic screenshots kept the window mesh, props and lighting, wit
 
 ## Launcher
 
-**[`launcher/`](launcher/)**: a window with the measured presets (Fast, Low VRAM, Quality, Safe), every
-switch explained, live fps while you play, a log per session, one-click reports, and updates built from
-this repository's source. Double-click `launcher/Launch VIctory.cmd`; nothing to install.
+**[`launcher/`](launcher/)**, made by Real_Xaros: a window with the measured presets (Fast, Low VRAM,
+Quality, Safe), every switch explained, live fps while you play, a log per session, one-click reports, and
+updates built from this repository's source. Install it with one line in PowerShell:
+
+```powershell
+irm https://raw.githubusercontent.com/real69xaros/victory-lowend-guide/main/launcher/install.ps1 | iex
+```
+
+It lands on your Desktop and in the Start Menu. Details in [launcher/README.md](launcher/README.md).
 
 ![Launcher](launcher/docs/play.png)
 

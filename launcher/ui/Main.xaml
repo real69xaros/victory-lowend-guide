@@ -1,6 +1,6 @@
 <Window xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        Title="VIctory Launcher" Width="1180" Height="760" MinWidth="980" MinHeight="620"
+        Title="VIctory Launcher - made by Real_Xaros" Width="1180" Height="760" MinWidth="980" MinHeight="620"
         WindowStartupLocation="CenterScreen" Background="#0E1116" Foreground="#E6EAF0"
         FontFamily="Segoe UI" FontSize="13" UseLayoutRounding="True" TextOptions.TextFormattingMode="Display">
   <Window.Resources>
@@ -92,6 +92,7 @@
         <StackPanel DockPanel.Dock="Top" Margin="6,0,0,22">
           <TextBlock Text="VIctory" FontSize="26" FontWeight="Bold" Foreground="#F2F4F7"/>
           <TextBlock Text="LOW-END LAUNCHER" FontSize="11" Foreground="{StaticResource Accent}" FontWeight="SemiBold"/>
+          <TextBlock Text="made by Real_Xaros" FontSize="12" Foreground="#AEB7C4" Margin="0,6,0,0"/>
         </StackPanel>
         <StackPanel DockPanel.Dock="Bottom" Margin="6,0,0,0">
           <TextBlock x:Name="SideVersion" Style="{StaticResource Hint}" Margin="0"/>
@@ -361,6 +362,7 @@
           <TextBlock x:Name="RemoteCommitText" Style="{StaticResource Sub}" Margin="0,0,0,12"/>
           <WrapPanel>
             <Button x:Name="CheckUpdates" Content="Check now"/>
+            <Button x:Name="GetSource" Content="Get source (git clone)"/>
             <Button x:Name="UpdateEngine" Style="{StaticResource Primary}" Content="Update and build engine"/>
             <Button x:Name="BuildOnly" Content="Build without pulling"/>
             <Button x:Name="UpdateLauncher" Content="Update launcher files"/>

@@ -319,6 +319,15 @@ function Start-Build([switch]$NoPull) {
   Set-Status 'Building the engine ...'
 }
 $ui.UpdateEngine.Add_Click({ Start-Build })
+$ui.GetSource.Add_Click({
+  if ($script:build) { return }
+  try {
+    $script:build = Start-SourceClone $cfg
+    $ui.BuildLogView.Text = "Cloning github.com/$($cfg.updates.repo) into $($script:build.Dest) ...`r`n"
+    $ui.GetSource.IsEnabled = $false; $ui.UpdateEngine.IsEnabled = $false; $ui.BuildOnly.IsEnabled = $false
+    Set-Status 'Getting the source ...'
+  } catch { Show-Message $_.Exception.Message }
+})
 $ui.BuildOnly.Add_Click({ Start-Build -NoPull })
 $ui.UpdateLauncher.Add_Click({ try { Show-Message (Update-LauncherFiles $cfg) } catch { Show-Message "Launcher update failed: $($_.Exception.Message)" } })
 $ui.Rollback.Add_Click({ if (Ask 'Put the previous engine back?') { Show-Message (Restore-PreviousEngine $cfg); Update-UpdateTexts } })
@@ -331,6 +340,17 @@ function Update-BuildLog {
   } catch {}
   if ($b.Process.HasExited) {
     $ok = $b.Process.ExitCode -eq 0
+    if ($b.Clone) {
+      $script:build = $null; $ui.GetSource.IsEnabled = $true; $ui.UpdateEngine.IsEnabled = $true; $ui.BuildOnly.IsEnabled = $true
+      if ($ok) {
+        $cfg.paths.source = $b.Dest; $ui.SourcePath.Text = $b.Dest
+        if (-not $cfg.paths.engine) { $cfg.paths.engine = Join-Path $script:AppHome 'engine\victory.exe'; $ui.EnginePath.Text = $cfg.paths.engine }
+        Save-Config $cfg; Update-UpdateTexts; Update-Env
+        $ui.BuildLogView.AppendText("`r`nSource ready. Next: Update and build engine.`r`n")
+        Set-Status 'Source ready: press Update and build engine.'
+      } else { Set-Status 'The clone failed (see the log above).' }
+      return
+    }
     $script:build = $null; $ui.UpdateEngine.IsEnabled = $true; $ui.BuildOnly.IsEnabled = $true; Update-PathProblems; Update-UpdateTexts
     Set-Status $(if ($ok) { 'Engine updated.' } else { 'The engine build failed; the installed engine was not changed.' })
     if ($ok) { Start-UpdateCheck -Quiet }
@@ -394,7 +414,7 @@ $timer.Add_Tick({
 })
 
 # ---- start ---------------------------------------------------------------------------------------------------
-$ui.SideVersion.Text = "Launcher $script:LauncherVersion`nSettings: %LOCALAPPDATA%\VIctoryLauncher"
+$ui.SideVersion.Text = "Launcher $script:LauncherVersion by Real_Xaros`ngithub.com/$($cfg.updates.repo)"
 Set-UiFromConfig
 $ui.Pages.SelectedIndex = 0
 $last = Get-Sessions $cfg | Select-Object -First 1

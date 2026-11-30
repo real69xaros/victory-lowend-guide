@@ -1,8 +1,8 @@
 # Updates from GitHub: the launcher's own files, and the engine (pulled and built from source, never a
 # downloaded executable). The repository and branch are set on the Updates page.
 
-$script:LauncherVersion = '1.0.0'
-$script:LauncherFiles = @('VIctoryLauncher.ps1', 'Launch VIctory.cmd', 'README.md', 'ui/Main.xaml',
+$script:LauncherVersion = '1.1.0'
+$script:LauncherFiles = @('VIctoryLauncher.ps1', 'Launch VIctory.cmd', 'Install.cmd', 'install.ps1', 'README.md', 'ui/Main.xaml',
   'lib/Switches.ps1', 'lib/Config.ps1', 'lib/Engine.ps1', 'lib/Update.ps1', 'lib/System.ps1', 'lib/Build-Engine.ps1')
 
 function Get-GitHubJson([string]$url) {
@@ -80,4 +80,18 @@ function Restore-PreviousEngine($cfg) {
   Copy-Item -LiteralPath $cfg.paths.engine -Destination $broken -Force
   Copy-Item -LiteralPath $prev -Destination $cfg.paths.engine -Force
   "Previous engine restored (the replaced one is kept as victory-rolled-back.exe)."
+}
+
+# A fresh install has no source tree: a git clone of the repository into the launcher's own folder, in a
+# process of its own (it takes a minute or two). Sets the source path, and an engine path beside it if none
+# is set, so that "Update and build engine" works next. Returns @{ Process; Log; Dest }.
+function Start-SourceClone($cfg) {
+  if (-not (Test-Git)) { throw 'git is not installed. Get it from https://git-scm.com and start the launcher again.' }
+  $dest = Join-Path $script:AppHome 'source'
+  if (Test-Path -LiteralPath (Join-Path $dest '.git')) { throw "There is already a source tree at $dest (set it on the Paths page)." }
+  $log = Join-Path $script:AppHome "clone-$(Get-Date -Format yyyyMMdd-HHmmss).log"
+  $url = "https://github.com/$($cfg.updates.repo).git"
+  $a = @('clone', '--progress', '--branch', $cfg.updates.branch, $url, ('"{0}"' -f $dest))
+  $p = Start-Process -FilePath 'git' -ArgumentList $a -RedirectStandardOutput $log -RedirectStandardError "$log.err" -PassThru -WindowStyle Hidden
+  @{ Process = $p; Log = "$log.err"; Offset = 0L; Dest = $dest; Clone = $true }
 }

@@ -1,14 +1,40 @@
 # VIctory Launcher
 
-A window for starting the title under VIctory on a low-end PC: measured presets, every switch explained,
-live fps while you play, a log for every session, one-click reports, and updates built from public source.
+**Made by Real_Xaros.** A window for starting the title under VIctory on a low-end PC: measured presets,
+every switch explained, live fps while you play, a log for every session, one-click reports, and updates
+built from public source.
 
 ![Play page](docs/play.png)
+
+## Install (one line)
+
+Open **PowerShell** (Start menu, type `powershell`) and paste:
+
+```powershell
+irm https://raw.githubusercontent.com/real69xaros/victory-lowend-guide/main/launcher/install.ps1 | iex
+```
+
+That copies the launcher's scripts to `%LOCALAPPDATA%\VIctoryLauncher\app`, puts **VIctory Launcher** on
+your Desktop and in the Start Menu, and starts it. No administrator rights, no programs downloaded: only
+the text files you can read in [this folder](.). Run the same line again to update.
+
+Downloaded the repository as a zip instead? Double-click **`Install.cmd`** in this folder (same result), or
+**`Launch VIctory.cmd`** to run it from where it is without installing.
+
+**Uninstall:** delete `%LOCALAPPDATA%\VIctoryLauncher` and the two shortcuts.
+
+### First start
+
+1. **Paths** page: point it at your game (`game_scarlett_master.exe`, build 1.0.2.1 from your own console)
+   and the engine (`victory.exe`). It finds them on its own if they are in the usual places.
+2. No engine yet? **Updates** page: **Get source (git clone)**, then **Update and build engine**
+   (needs git, Rust and the Visual Studio C++ build tools; the first build takes 10-20 minutes).
+3. **Play** page: keep the **Fast** preset and press **PLAY**.
 
 **Nothing to install.** It is Windows PowerShell 5.1 and WPF, which every Windows 10/11 PC has. It is all
 readable source: no executable is shipped or downloaded, ever.
 
-## Start it
+## Start it (without installing)
 
 Double-click **`Launch VIctory.cmd`**. On the first start it looks for your game, the engine
 (`victory.exe`), the saves and the shader cache in the usual places (`C:\vi`, `%USERPROFILE%\code`, beside
