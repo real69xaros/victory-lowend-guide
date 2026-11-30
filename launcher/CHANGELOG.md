@@ -2,6 +2,10 @@
 
 Newest first. The launcher shows the entries newer than your version when an update is out.
 
+## 1.4.2 (30 Nov 2026)
+- Session reports also go out when the launcher was closed before the game: the next start sends what was
+  missed (sessions of the last two days, at most three).
+
 ## 1.4.1 (30 Nov 2026)
 - A web address or other text in a path box (for example a GitHub link in Source tree) stopped the launcher on
   every start. Path boxes now only take folders on this PC; anything else is dropped and found again.

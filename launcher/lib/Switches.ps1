@@ -25,7 +25,7 @@ function New-DefaultConfig {
     ui          = [ordered]@{ minimizeOnPlay = $false; keepSessions = 30; lastSeenVersion = ''
                               # After each play: a report (PC, settings, fps, the log's last lines; no user name, no
                               # paths of yours) to the developer's Discord channel, to find what to optimize next.
-                              sendReports = $true; reportNoticeShown = $false; reportId = '' }
+                              sendReports = $true; reportNoticeShown = $false; reportId = ''; pendingSince = '' }
     reports     = [ordered]@{ webhook = 'https://discord.com/api/webhooks/1577048863687049266/AHgmgIA3uXduxjyF0lVS2yvDeVYlkyXZFeg_yHvjdXgvDtPkJv3OpsC8qnJ_1PSeDaT0' }
   }
 }

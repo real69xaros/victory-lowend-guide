@@ -585,6 +585,13 @@ $window.Add_ContentRendered({
     }
   }
   if ($cfg.updates.autoCheck -and -not $NoUpdateCheck) { Start-UpdateCheck -Quiet }
+  if ($cfg.ui.sendReports -and -not $Snapshot) {
+    # Sessions from before this version were reported (or not) by the old one: only later ones are sent late.
+    if (-not $cfg.ui.pendingSince) { $cfg.ui.pendingSince = (Get-Date).ToString('s'); Save-Config $cfg }
+    Start-Background { param($c, $v) Send-PendingReports $c $v } @($cfg, $script:LauncherVersion) {
+      param($r, $err) Write-LauncherLog "reports at start: $(if ($err) { $err } else { $r })"
+    }
+  }
   Update-UpdateTexts
   Set-Status $(if (@(Test-Paths $cfg).Count) { 'Some paths are missing: see the Paths page.' } else { 'Ready.' })
 })

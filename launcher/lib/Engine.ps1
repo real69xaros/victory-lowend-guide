@@ -151,9 +151,11 @@ function Send-SessionReport($cfg, [string]$sessionDir, $sum, [string]$version) {
   $stats = Get-SessionStats (Join-Path $sessionDir 'log.txt')
   $sys = Get-SystemReport
   $hw = Get-HardwareInfo
-  $info = $null; try { $info = Get-Content -LiteralPath (Join-Path $sessionDir 'session.json') -Raw | ConvertFrom-Json } catch {}
+  $info = $null; try { $info = Get-Content -LiteralPath (Join-Path $sessionDir 'session.json') -Raw -ErrorAction Stop | ConvertFrom-Json } catch {}
   $e = if ($info) { $info.environment } else { $null }
-  $mins = if ($info) { [int](((Get-Date) - [datetime]$info.started).TotalMinutes) } else { 0 }
+  # Played from the start to the log's last line (a report sent late is not counted to now).
+  $ended = try { (Get-Item -LiteralPath (Join-Path $sessionDir 'log.txt') -ErrorAction Stop).LastWriteTime } catch { Get-Date }
+  $mins = if ($info) { [Math]::Max(0, [int](($ended - [datetime]$info.started).TotalMinutes)) } else { 0 }
   $cpu = "$($sys['CPU'])"; $vram = [Math]::Round($hw.VramMB / 1024)
   $hags = ("$($sys['GPU scheduling'])" -split ' ')[0]; $plan = ("$($sys['Power plan'])" -split ' \(')[0]
   $lines = @(
@@ -184,6 +186,36 @@ function Send-SessionReport($cfg, [string]$sessionDir, $sum, [string]$version) {
     $resp = $client.PostAsync($hook, $form).GetAwaiter().GetResult()
     $code = [int]$resp.StatusCode
     $client.Dispose()
-    if ($code -ge 200 -and $code -lt 300) { 'sent' } else { "not sent (HTTP $code)" }
+    if ($code -ge 200 -and $code -lt 300) {
+      try { Set-Content -LiteralPath (Join-Path $sessionDir 'reported.txt') -Value (Get-Date -Format s) } catch {}
+      'sent'
+    } else { "not sent (HTTP $code)" }
   } finally { Remove-Item -LiteralPath $zip -Force -ErrorAction SilentlyContinue }
+}
+
+# At the launcher's start: the sessions of the last two days that ended with no report sent (the launcher was
+# closed before the game, or there was no internet) are sent now, newest first, at most three.
+function Send-PendingReports($cfg, [string]$version) {
+  if (-not $cfg.ui.sendReports -or -not $cfg.reports.webhook) { return 'off' }
+  if (Get-Process victory -ErrorAction SilentlyContinue) { return 'game running' }
+  if (-not (Test-Path -LiteralPath $cfg.paths.logs) -or -not $cfg.ui.pendingSince) { return 'none' }
+  $sent = 0
+  $dirs = Get-ChildItem -LiteralPath $cfg.paths.logs -Directory -Filter 'session-*' -ErrorAction SilentlyContinue |
+    Where-Object { $_.CreationTime -gt (Get-Date).AddDays(-2) -and $_.CreationTime -gt [datetime]$cfg.ui.pendingSince -and -not (Test-Path -LiteralPath (Join-Path $_.FullName 'reported.txt')) -and (Test-Path -LiteralPath (Join-Path $_.FullName 'log.txt')) } |
+    Sort-Object Name -Descending | Select-Object -First 3
+  foreach ($d in $dirs) {
+    $sum = $null
+    try { $sum = Get-Content -LiteralPath (Join-Path $d.FullName 'summary.json') -Raw -ErrorAction Stop | ConvertFrom-Json } catch {}
+    if (-not $sum) {
+      # The launcher was closed while the game ran: the figures come from the log.
+      $st = Get-SessionStats (Join-Path $d.FullName 'log.txt')
+      $all = @([regex]::Matches((Get-Content -LiteralPath (Join-Path $d.FullName 'log.txt') -Raw), '([0-9.]+) fps, [0-9.]+ ms/frame') | ForEach-Object { [double]$_.Groups[1].Value })
+      $sum = [pscustomobject]@{ exitCode = 'launcher closed first'; samples = $all.Count; fpsMedian = $st.fps
+                                fpsBest = $(if ($all.Count) { ($all | Measure-Object -Maximum).Maximum } else { 0 }); vramMB = 0; problems = @() }
+    }
+    $r = Send-SessionReport $cfg $d.FullName $sum "$version (sent late)"
+    if ($r -eq 'too short') { try { Set-Content -LiteralPath (Join-Path $d.FullName 'reported.txt') -Value 'too short' } catch {} }
+    if ($r -eq 'sent') { $sent++ }
+  }
+  "$sent sent late"
 }
