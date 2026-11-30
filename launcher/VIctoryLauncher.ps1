@@ -1,4 +1,4 @@
-# VIctory Launcher: a window for starting the title under VIctory with measured presets, per-switch settings,
+# VIctory Launcher: a window for starting Xbox Series games under VIctory with measured presets, per-switch settings,
 # live fps, session logs, reports, and updates built from public source.
 # Start it with "Launch VIctory.cmd" (double-click). Windows PowerShell 5.1 and WPF only: nothing to install.
 param([switch]$NoUpdateCheck, [string]$Snapshot)

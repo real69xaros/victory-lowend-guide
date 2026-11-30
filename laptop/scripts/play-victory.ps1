@@ -1,4 +1,4 @@
-﻿# Starts your copy of the title under VIctory (the fxceless fork plus fixes from other forks,
+﻿# Starts your game dump under VIctory (the fxceless fork plus fixes from other forks,
 # built from branch good-G13 in C:\vi\victory-good). Offline by design.
 #
 # Controls: Xbox controller, and/or keyboard and mouse played like a PC game (fxceless PR #577):
@@ -231,7 +231,7 @@ $argv = @('run', ('"{0}"' -f $Game), '--execute') + $console
 # G9 (with cache C:\vi\victory-cache): C:\vi\victory-build-g9\release\victory.exe
 # Now: branch good-G10 (worktree C:\vi\victory-g10) = G9 + fxceless #854 (wave64 paired on
 # NVIDIA, ~230 more shaders), #911, #936, #916, #823, ztrx #135/#139/#144, mesh mask, shaded ambient
-# (Belobug cd9f78c), thin LTO, VICTORY_RT_MISS/HOLD/PATCH (victory-xbox-build-v6).
+# (Belobug cd9f78c), thin LTO, VICTORY_RT_MISS/HOLD/PATCH (an earlier VIctory build, v6).
 # G10: C:\vi\victory-build-g10\release\victory.exe (cache victory-cache-g10, 2 GB textures)
 # Now: G13 = G10 + klbf water copy-back (boats float), Yeetbot #71 (10 more shaders), fxceless #1044,
 # #1066, #1068, fast cores, Dathinel's texture floor, Pavl3000's heap-walk skip and prefetch.

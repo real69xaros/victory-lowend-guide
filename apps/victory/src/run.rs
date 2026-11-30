@@ -40,7 +40,7 @@ pub fn run(
     drop(original);
     victory_hle::runtime::set_main_image(image.base());
     victory_hle::runtime::set_image_path(image.base(), exe);
-    // From the victory-xbox-build-v6 patch (on jmehru/victory-amd-rx9070 aae8d6c), as on the G line:
+    // From an earlier VIctory build's v6 patch (on jmehru/victory-amd-rx9070 aae8d6c), as on the G line:
     // the title's hang watchdog held off and two object pools enlarged, byte-checked.
     hold(image.base(), image.info().size_of_image as usize);
     patch(image.base(), image.info().size_of_image as usize);
@@ -210,7 +210,7 @@ fn watch(base: usize, size: usize) {
 /// `VICTORY_PATCH=<rva>:<expected hex>:<new hex>,...`: bytes of the title's
 /// code replaced in memory before it runs, each only if the code there is
 /// the expected bytes (another build of the title is left alone). The game
-/// files are not touched. the title's pool of 224-byte objects
+/// files are not touched. The title's pool of 224-byte objects
 /// (title+0xA9EC938) holds the 22,500 entries its configuration gives; at
 /// our frame rates it fills during cutscenes and the title stops at
 /// title+0x5149aec (`int 3` on an empty free list).

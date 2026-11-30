@@ -1,6 +1,6 @@
 # VIctory Launcher
 
-**Made by Real_Xaros.** A window for starting the title under VIctory on a low-end PC: measured presets,
+**Made by Real_Xaros.** A window for starting Xbox Series games under VIctory on a low-end PC: measured presets,
 every switch explained, live fps while you play, a log for every session, one-click reports, and updates
 built from public source.
 

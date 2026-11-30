@@ -3,7 +3,7 @@
 //! GPL-3.0; the status hooks of its settings menu left out), verified for
 //! `game_scarlett_master.exe` (build `1.0.2.1`, Xbox Series X|S).
 //!
-//! Ported conceptually from `HSgod/ps5-fpsunlocker` (`low_shadows` and
+//! Ported conceptually from HSgod's PS5 fps-unlocker project (`low_shadows` and
 //! `low_volumetric`), with every RVA and expected byte sequence independently
 //! disassembled and verified against `game_scarlett_master.exe` (`1.0.2.1`):
 //!

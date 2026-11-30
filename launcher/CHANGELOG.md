@@ -2,6 +2,9 @@
 
 Newest first. The launcher shows the entries newer than your version when an update is out.
 
+## 1.3.2 (30 Nov 2026)
+- Wording: the launcher and docs describe VIctory as a compatibility layer for Xbox Series games in general.
+
 ## 1.3.1 (30 Nov 2026)
 - About 3% more fps while walking: adjacent copies of game memory are joined into one (presets and -Fast).
 

@@ -1,7 +1,7 @@
 # VIctory on a low-end laptop: the build, what works, what doesn't, and how to test
 
-Notes, scripts and measured results from two days of tuning **VIctory** (the open-source layer that runs the Xbox
-Series build of the title on Windows) on a weak gaming laptop, so that others with small cards don't have to repeat it.
+Notes, scripts and measured results from two days of tuning **VIctory** (an open-source compatibility layer that runs
+Xbox Series games on Windows) on a weak gaming laptop, so that others with small cards don't have to repeat it.
 
 **No game files, dumps, SDK material or anything for getting around DRM are in this repository, and none will be.**
 You need your own copy of the game. Nothing here comes from the leaked Xbox GDK.
