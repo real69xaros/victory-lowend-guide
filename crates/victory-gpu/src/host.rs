@@ -2323,8 +2323,15 @@ const SCRATCH_CHUNK: u64 = 4 << 20;
 /// lists put a few constants or a rectangle's corners there, and every
 /// list that did took 4 MiB of the PC's memory for it.
 const SCRATCH_FIRST: u64 = 256 << 10;
-/// The most bytes of chunks kept while no list holds them.
-const SPARE_MOST: u64 = 128 << 20;
+/// The most bytes of chunks kept while no list holds them: 128 MiB, or
+/// `VICTORY_SCRATCH_SPARE_MB` (64 to 2048; Steenax6/VIctory-NVID 51218cdc
+/// keeps 512: what did not fit was freed and made anew the next frame).
+fn spare_most() -> u64 {
+    static MOST: OnceLock<u64> = OnceLock::new();
+    *MOST.get_or_init(|| {
+        std::env::var("VICTORY_SCRATCH_SPARE_MB").ok().and_then(|v| v.trim().parse::<u64>().ok()).unwrap_or(128).clamp(64, 2048) << 20
+    })
+}
 
 /// Whether lists share their scratch chunks: a list takes a chunk when it
 /// first needs one, a small one first, and gives all of them back when it
@@ -2356,6 +2363,18 @@ impl<T> Spare<T> {
         let at = self.kept.iter().rposition(|(_, s)| *s == size)?;
         self.bytes -= size;
         Some(self.kept.remove(at).0)
+    }
+
+    /// A kept thing of `size` bytes if there is one, else the smallest
+    /// larger one, with its size (Steenax6/VIctory-NVID 51218cdc).
+    fn take_or_larger(&mut self, size: u64) -> Option<(T, u64)> {
+        if let Some(thing) = self.take(size) {
+            return Some((thing, size));
+        }
+        let at = self.kept.iter().enumerate().rev().filter(|(_, (_, s))| *s > size).min_by_key(|(_, (_, s))| *s)?.0;
+        let (thing, got) = self.kept.remove(at);
+        self.bytes -= got;
+        Some((thing, got))
     }
 
     /// Keeps `thing` (`size` bytes) unless that takes the kept bytes past
@@ -2402,14 +2421,19 @@ fn log_list_uploads() {
 }
 
 /// A scratch chunk of `size` bytes: one kept ([`SPARE`]) or a new one.
-fn take_chunk(host: &Host, size: u64) -> Option<Chunk> {
-    if scratch_pool()
-        && let Some(chunk) = SPARE.lock().unwrap_or_else(|e| e.into_inner()).take(size)
-    {
-        ALIVE[3].fetch_sub(1, Ordering::Relaxed);
-        ALIVE[4].fetch_sub(size, Ordering::Relaxed);
-        ALIVE[5].fetch_add(1, Ordering::Relaxed);
-        return Some(chunk);
+/// With `larger` (a list's small first chunk) a kept larger chunk serves
+/// when none of `size` is kept; the size returned is the chunk's own.
+fn take_chunk(host: &Host, size: u64, larger: bool) -> Option<(Chunk, u64)> {
+    if scratch_pool() {
+        let mut spare = SPARE.lock().unwrap_or_else(|e| e.into_inner());
+        let kept = if larger { spare.take_or_larger(size) } else { spare.take(size).map(|c| (c, size)) };
+        drop(spare);
+        if let Some((chunk, got)) = kept {
+            ALIVE[3].fetch_sub(1, Ordering::Relaxed);
+            ALIVE[4].fetch_sub(got, Ordering::Relaxed);
+            ALIVE[5].fetch_add(1, Ordering::Relaxed);
+            return Some((chunk, got));
+        }
     }
     let (buffer, data) = host.upload_buffer(size)?;
     name(&buffer, || "list scratch".into());
@@ -2417,15 +2441,18 @@ fn take_chunk(host: &Host, size: u64) -> Option<Chunk> {
     let gpu = unsafe { buffer.GetGPUVirtualAddress() };
     ALIVE[1].fetch_add(1, Ordering::Relaxed);
     ALIVE[2].fetch_add(size, Ordering::Relaxed);
-    Some(Chunk {
-        _buffer: buffer,
-        data: data as usize,
-        gpu,
-    })
+    Some((
+        Chunk {
+            _buffer: buffer,
+            data: data as usize,
+            gpu,
+        },
+        size,
+    ))
 }
 
 /// A list is done with `chunks` (it was reset after its submissions ran,
-/// or dropped): kept for the next list, or freed past [`SPARE_MOST`] and
+/// or dropped): kept for the next list, or freed past [`spare_most`] and
 /// without the pool.
 fn give_chunks(chunks: Vec<(Chunk, u64)>) {
     if chunks.is_empty() {
@@ -2436,7 +2463,7 @@ fn give_chunks(chunks: Vec<(Chunk, u64)>) {
         let mut spare = SPARE.lock().unwrap_or_else(|e| e.into_inner());
         for (chunk, size) in chunks {
             let back = if scratch_pool() {
-                spare.give(chunk, size, SPARE_MOST)
+                spare.give(chunk, size, spare_most())
             } else {
                 Some(chunk)
             };
@@ -9091,12 +9118,10 @@ impl HostList {
             (s.current, s.used) = (s.current + 1, 0);
         }
         if s.current == s.chunks.len() {
-            let size = if scratch_pool() && s.chunks.is_empty() && len <= SCRATCH_FIRST {
-                SCRATCH_FIRST
-            } else {
-                SCRATCH_CHUNK
-            };
-            let chunk = take_chunk(host, size)?;
+            let first = scratch_pool() && s.chunks.is_empty() && len <= SCRATCH_FIRST;
+            let size = if first { SCRATCH_FIRST } else { SCRATCH_CHUNK };
+            // A small first chunk may be a larger kept one: the list goes on in it.
+            let (chunk, size) = take_chunk(host, size, first)?;
             s.chunks.push((chunk, size));
             s.used = 0;
         }

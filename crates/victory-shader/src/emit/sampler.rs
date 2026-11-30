@@ -73,9 +73,27 @@ impl StaticSampler {
     }
 }
 
+/// The host filter of a static sampler a program samples with a comparison:
+/// `filter` with the comparison as its reduction, whatever reduction the
+/// console's words gave it. (Set as one more bit, a sampler decoded with the
+/// minimum reduction became a maximum one, which compares nothing;
+/// Marvisak/VIctory #2983 via Steenax6/VIctory-NVID 27b4069f.)
+pub(crate) fn comparison_filter(filter: u32) -> u32 {
+    (filter & !0x180) | 0x80
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_comparison_replaces_the_reduction_the_words_gave() {
+        assert_eq!(comparison_filter(0x15), 0x95);
+        assert_eq!(comparison_filter(0x115), 0x95);
+        assert_eq!(comparison_filter(0x195), 0x95);
+        assert_eq!(comparison_filter(0x155), 0xd5);
+        assert_eq!(comparison_filter(0x80), 0x80);
+    }
 
     #[test]
     fn console_compiled_samplers_decode() {
