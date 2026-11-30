@@ -156,3 +156,4 @@ Status: **kept** (in the preset or a launcher switch worth using), **opt-in** (w
 | 131 | `VICTORY_SYNC_BESIDE=1` (the view-heap sync on its own thread beside the preparing; ~23 ms a frame of the submitting thread in the profile) | no gain, not adopted | active (submitting thread waited 1-8 ms for it, its copies 34 -> 26 ms) but walking frames 2,215 vs 2,220: the submitting thread is no longer the only pace-setter |
 | 132 | `VICTORY_JOIN_COPIES=1` (adjacent title-memory copies joined; Whiplash default) | kept (presets, -Fast) | walking frames 2,354 / 2,319 (123-127 ms, >250 ms 11 / 10) vs controls 2,220 / 2,221 / 2,342 (128-132 ms): ~3% |
 | 133 | `VICTORY_JOIN_PARTS=8` (Whiplash default; 1 here) | no gain | 2,168 frames, 131 ms |
+| 134 | `VICTORY_PRESENTS_AHEAD=4` / `VICTORY_HEAP_PASS_THREADS=6` on the 1.3.1 set | no clear gain | 2,376 / 2,300 walking frames vs 2,319 / 2,354: within noise; 3 and 4 stay |
