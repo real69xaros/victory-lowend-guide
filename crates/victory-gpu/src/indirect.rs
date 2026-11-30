@@ -180,7 +180,13 @@ void main(uint3 id : SV_DispatchThreadID, uint gi : SV_GroupIndex) {
             g = uint3(0, 0, 0);
         }
         asked = g.x;
-        g = uint3(min(g.x, 65535u), min(g.y, 1u), min(g.z, 1u));
+        // The console's mesh records are one-dimensional: it reads x alone,
+        // so y and z are one whatever the record holds. The tessellated
+        // terrain's records hold 0 there (written by CS_CalcChunkOffsets):
+        // kept as written (cut to one) those draws ran no group and the
+        // shore stayed black (Xeltax/VIcky 456c910, VICTORY_MESH_ONE_DIM).
+        uint one = g.x != 0 ? 1u : 0u;
+        g = uint3(min(g.x, 65535u), one, one);
         cost = g.x * g.y * g.z * 128u;
         groups = g;
     }
@@ -2279,8 +2285,15 @@ void main() {
             )
         };
         // Slot i holds record i as the clamp leaves a mesh record clamped
-        // alone: the groups bounded to 65,535 and the other two to one.
-        let want: Vec<[u32; 3]> = records.iter().map(|(_, w)| [w[0].min(65535), w[1].min(1), w[2].min(1)]).collect();
+        // alone: the groups bounded to 65,535 and the other two one (none
+        // for an empty record): the console reads x alone.
+        let want: Vec<[u32; 3]> = records
+            .iter()
+            .map(|(_, w)| {
+                let one = u32::from(w[0] != 0);
+                [w[0].min(65535), one, one]
+            })
+            .collect();
         for (i, want) in want.iter().enumerate() {
             assert_eq!(&out[i * 3..i * 3 + 3], want, "slot {i} (the record at {:#x})", records[i].0);
         }
@@ -2351,7 +2364,8 @@ void main() {
             };
             for (i, groups) in filled.into_iter().enumerate() {
                 let rec = &out[i * 8..i * 8 + 4];
-                assert_eq!(rec, [groups, u32::from(groups > 0).max(1).min(1), 1, 0xAB00 + i as u32], "filled record {i}, ahead {ahead}");
+                let one = u32::from(groups > 0);
+                assert_eq!(rec, [groups, one, one, 0xAB00 + i as u32], "filled record {i}, ahead {ahead}");
             }
             let charged_filled = (5 + 519) * 128;
             if ahead {

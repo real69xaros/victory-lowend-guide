@@ -573,9 +573,9 @@ pub(crate) struct State {
     /// address; 0 for none) → dynamic slot, and the host copy the slot
     /// shows: later draws of the list bring that one up to date, whatever
     /// copy the address would find by then (`shadow.rs` `tails`).
-    root_srv_slots: std::collections::HashMap<(usize, u64), RootSlot>,
+    root_srv_slots: crate::fast::Map<(usize, u64), RootSlot>,
     /// Root UAVs bound as one-view tables in this list, likewise.
-    root_uav_slots: std::collections::HashMap<(usize, u64), RootSlot>,
+    root_uav_slots: crate::fast::Map<(usize, u64), RootSlot>,
     /// The list ran and its dynamic slots were given back.
     tables_gone: bool,
     /// Diagnostics: the number of this recording of the list, by which the
@@ -2372,10 +2372,13 @@ impl State {
                 let record = crate::descriptor::record_at(handle);
                 let entry = crate::descriptor::record_entry(record);
                 same += u64::from(ranges.record_of(index) == Some(record));
-                ranges.forget(index);
+                // Not forgotten here: `keep` leaves a slot kept as it was
+                // where it is, and forgets one that changed; a slot that
+                // keeps nothing is forgotten below.
                 if host.tabled_recently(index, frame) {
                     SPLIT[0].fetch_add(1, Ordering::Relaxed);
                     if skip_tabled() {
+                        ranges.forget(index);
                         continue;
                     }
                 }
@@ -2418,7 +2421,7 @@ impl State {
             }
             for ((index, _, record, entry), f) in todo.into_iter().zip(found) {
                 match f {
-                    Found::Nothing => {}
+                    Found::Nothing => ranges.forget(index),
                     Found::Orphan => ranges.orphan(index, record, entry),
                     Found::Copy(shadow, address, len) => {
                         #[cfg(feature = "diagnostics")]
@@ -2443,17 +2446,20 @@ impl State {
             let record = crate::descriptor::record_at(handle);
             let entry = crate::descriptor::record_entry(record);
             same += u64::from(ranges.record_of(index) == Some(record));
-            ranges.forget(index);
+            // (Forgotten only where it keeps nothing: `keep` leaves a slot
+            // kept as it was where it is.)
             // A slot a draw read through a table lately: counted, and with
             // `VICTORY_HEAP_PASS_SKIP_TABLED=1` left to its draws (they make
             // its view and copy its data), as the copied pass does.
             if host.tabled_recently(index, frame) {
                 SPLIT[0].fetch_add(1, Ordering::Relaxed);
                 if skip_tabled() {
+                    ranges.forget(index);
                     continue;
                 }
             }
             let Some(view) = host.mirror(index, handle, true) else {
+                ranges.forget(index);
                 continue;
             };
             // Every 64 views while the device lives (a cheap query).
@@ -2479,6 +2485,8 @@ impl State {
                 // written, as in the other pass.)
                 if crate::descriptor::host::buffer_range(&view).is_some_and(|(_, len)| len > 0) {
                     ranges.orphan(index, record, entry);
+                } else {
+                    ranges.forget(index);
                 }
                 continue;
             };

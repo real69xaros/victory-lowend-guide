@@ -289,6 +289,13 @@ impl<C: Clone> Picked<C> {
     /// memory `[from, to)` through host copy `copy` (`key`: its identity).
     #[allow(clippy::too_many_arguments)]
     pub(crate) fn keep(&mut self, slot: u32, key: usize, copy: &C, from: u64, to: u64, record: Record, entry: Option<u32>) {
+        // Kept as it was (a third of the slots a pass looks at, on the
+        // walking test): left where it is. Forgetting and keeping it again
+        // took the pass's bookkeeping 14.6 ms a frame (profile walk6).
+        if self.slots.get(&slot).is_some_and(|s| s.copy == key && s.from == from && s.to == to && s.record == record) {
+            self.note_entry(slot, entry);
+            return;
+        }
         self.forget(slot);
         self.note_entry(slot, entry);
         self.slots.insert(slot, Slot { copy: key, from, to, record });
