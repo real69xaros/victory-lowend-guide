@@ -18,6 +18,7 @@ $variants = [ordered]@{
   MAPH = $f.Clone() + @{ VICTORY_TEXTURE_KEEP_MS = '8000'; VICTORY_ASYNC_PRESENT = '1'; VICTORY_HELPER_PRIORITY = '1' }
   SAP = $f.Clone() + @{ VICTORY_TEXTURE_KEEP_MS = '8000'; VICTORY_ASYNC_PRESENT = '1'; VICTORY_CACHE_SRC = 'C:\vi\victory-cache-skin' }
   SAPH = $f.Clone() + @{ VICTORY_TEXTURE_KEEP_MS = '8000'; VICTORY_ASYNC_PRESENT = '1'; VICTORY_HELPER_PRIORITY = '1'; VICTORY_CACHE_SRC = 'C:\vi\victory-cache-skin' }
+  SAPH2 = $f.Clone() + @{ VICTORY_TEXTURE_KEEP_MS = '8000'; VICTORY_ASYNC_PRESENT = '1'; VICTORY_HELPER_PRIORITY = '1'; VICTORY_CACHE_SRC = 'C:\vi\victory-cache-skin' }
   MLR = $f.Clone() + @{ VICTORY_TEXTURE_KEEP_MS = '8000'; VICTORY_LIGHT_REFRESH = '1' }
 }
 foreach ($v in $variants.Keys) {

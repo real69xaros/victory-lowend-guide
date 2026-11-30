@@ -871,10 +871,47 @@ pub extern "system" fn XMemMapPhysicalPages(
     mapped
 }
 
+/// `VICTORY_REMAP_SAME=0`: pages already shown are unmapped and mapped again, as before.
+fn remap_same_skips() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| std::env::var_os("VICTORY_REMAP_SAME").is_none_or(|v| v != "0"))
+}
+
+/// Maps of pages that already showed where they were asked for, left alone ([`shows`]).
+pub static REMAPS_SKIPPED: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+/// Whether page `pages[k]` is what `base + k` pages shows, for every `k`. Marvisak/VIctory #3845.
+fn shows(physical: &Physical, base: usize, pages: &[usize]) -> bool {
+    !pages.is_empty()
+        && pages.iter().enumerate().all(|(k, page)| {
+            let at = base + k * PAGE;
+            let Some(page) = physical.pages.get(page) else {
+                return false;
+            };
+            physical
+                .views
+                .range(..=at)
+                .next_back()
+                .filter(|(start, (size, _))| at < *start + size)
+                .is_some_and(|(start, (_, s))| s.key((at - start) / PAGE) == page.key(0))
+        })
+}
+
 /// [`XMemMapPhysicalPages`] itself; the caller counts it for the frame log.
 fn map_pages(address: *mut c_void, n: usize, pages: *const usize) -> *mut c_void {
     let base = address as usize;
     let mut physical = physical();
+    // The pages already show there: unmapping and mapping them again changes no byte, yet splits
+    // the views around them and tells the GPU side the range shows new memory (its copies stop
+    // guarding it, and are copied again). Marvisak/VIctory #3845.
+    // SAFETY: the title passes `n` page numbers.
+    if !pages.is_null() && remap_same_skips() && shows(&physical, base, unsafe { std::slice::from_raw_parts(pages, n) }) {
+        let n = REMAPS_SKIPPED.fetch_add(1, std::sync::atomic::Ordering::Relaxed) + 1;
+        if n.is_power_of_two() && n >= 16 {
+            tracing::info!(so_far = n, "XMemMapPhysicalPages: pages already shown there, left alone (Marvisak #3845)");
+        }
+        return address;
+    }
     // Until the pages are mapped again: `unmap` takes whole views away and
     // maps what stays of them again, and a mapped view is a reservation
     // until it is committed. A read of title memory in place must not fall

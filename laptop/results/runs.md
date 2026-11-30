@@ -215,3 +215,7 @@ Turning the camera let textures go after 2 s off screen; coming back uploaded th
 | MVK2 (keep 8 s, control, same night) | 141 | 146 | 4,465 | 37 | 0 | 0.41 s | 4,013 |
 | MAP (keep 8 s + `ASYNC_PRESENT=1`) | 135 | 142 | 4,469 | 13 | 0 | 0.38 s | 3,974 |
 | MHP (keep 8 s + `HELPER_PRIORITY=1`) | 135 | 145 | 4,422 | 18 | 0 | 0.43 s | 3,988 |
+| SAP (skin + #3845 build, async present; cache missed) | 134 | 141 | 4,487 | 39 | 0 | 0.49 s | 3,883 |
+| SAPH (SAP + helper priority; cache missed) | 136 | 142 | 4,514 | 7 | 0 | 0.29 s | 3,835 |
+
+Stutter counts vary a lot between runs with the same settings (13-39); medians move by a few ms.

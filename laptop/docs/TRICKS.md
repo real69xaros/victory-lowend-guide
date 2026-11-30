@@ -122,3 +122,4 @@ Status: **kept** (in the preset or a launcher switch worth using), **opt-in** (w
 | 97 | `VICTORY_ASYNC_PRESENT=1` again, on the current set | promising, repeat queued | walking >250 ms 13 vs 37 (control run the same night), standing 135 vs 141 ms, walking 142 vs 146 |
 | 98 | `VICTORY_HELPER_PRIORITY=1` again | promising | walking >250 ms 18 vs 37, standing 135 ms |
 | 99 | Harness: copies removed even when a run fails | kept | 17 copies left by failed runs had filled the disk (6.75 GB) |
+| 100 | Shader cache warm-up must set `VICTORY_VIEW_LIMIT=999999` (and `VICTORY_HOST_WAVE=32`) | kept (scripts) | the key includes the host view-heap limit: warmed without it, every runtime lookup missed (hits 0, misses 2,667) |
