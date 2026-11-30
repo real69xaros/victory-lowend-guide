@@ -20,8 +20,8 @@ function New-DefaultConfig {
                               helperPriority = $true; fillAheadKeep = $true; cardSyncBatch = $true; smallTextures = $true; uploadGuard = $true;
                               ambientSettle = $true; bakeSourcesMB = 64; processPriority = 'AboveNormal' }
     advanced    = [ordered]@{ logLevel = 'info'; overrides = [ordered]@{} }
-    updates     = [ordered]@{ autoCheck = $true; repo = 'real69xaros/victory-lowend-guide'; branch = 'main'; lastChecked = ''; profile = 'diag' }
-    ui          = [ordered]@{ minimizeOnPlay = $false; keepSessions = 30 }
+    updates     = [ordered]@{ autoCheck = $true; autoInstallLauncher = $true; repo = 'real69xaros/victory-lowend-guide'; branch = 'main'; lastChecked = ''; profile = 'diag' }
+    ui          = [ordered]@{ minimizeOnPlay = $false; keepSessions = 30; lastSeenVersion = '' }
   }
 }
 

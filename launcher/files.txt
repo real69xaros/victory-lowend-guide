@@ -1,0 +1,16 @@
+# Files the installer and the self-update copy (one per line, relative to launcher/).
+VIctoryLauncher.ps1
+Launch VIctory.cmd
+Install.cmd
+install.ps1
+README.md
+VERSION
+CHANGELOG.md
+files.txt
+ui/Main.xaml
+lib/Switches.ps1
+lib/Config.ps1
+lib/Engine.ps1
+lib/Update.ps1
+lib/System.ps1
+lib/Build-Engine.ps1

@@ -19,6 +19,13 @@ foreach ($m in [regex]::Matches($xamlText, 'x:Name="(\w+)"')) { $ui[$m.Groups[1]
 
 $cfg = Read-Config
 if (-not $Snapshot -and -not (Test-Path -LiteralPath $script:ConfigPath)) { Save-Config $cfg }   # first start: keep the paths found
+# A preset other than Custom is taken as it is in this version: new optimizations in an update reach you.
+if ($cfg.preset -ne 'Custom' -and $script:Presets.Contains($cfg.preset)) {
+  $overrides = $cfg.advanced.overrides; Set-Preset $cfg $cfg.preset; $cfg.advanced.overrides = $overrides
+  if (-not $Snapshot) { Save-Config $cfg }
+}
+$script:justUpdated = $cfg.ui.lastSeenVersion -and $cfg.ui.lastSeenVersion -ne $script:LauncherVersion
+if (-not $Snapshot) { $cfg.ui.lastSeenVersion = $script:LauncherVersion; Save-Config $cfg }
 $script:loading = $false
 $script:session = $null
 $script:build = $null
@@ -61,7 +68,7 @@ function Set-UiFromConfig {
     $ui.AmbientSettleCheck.IsChecked = [bool]$p.ambientSettle; $ui.AsyncPresentCheck.IsChecked = [bool]$p.asyncPresent
     $ui.HelperPrioCheck.IsChecked = [bool]$p.helperPriority; Set-Combo $ui.BakeMBBox $p.bakeSourcesMB; Set-Combo $ui.PriorityBox $p.processPriority
     Set-Combo $ui.LogLevelBox $cfg.advanced.logLevel
-    $ui.AutoCheckCheck.IsChecked = [bool]$cfg.updates.autoCheck; $ui.RepoBox.Text = $cfg.updates.repo; $ui.BranchBox.Text = $cfg.updates.branch
+    $ui.AutoCheckCheck.IsChecked = [bool]$cfg.updates.autoCheck; $ui.AutoLauncherCheck.IsChecked = [bool]$cfg.updates.autoInstallLauncher; $ui.RepoBox.Text = $cfg.updates.repo; $ui.BranchBox.Text = $cfg.updates.branch
     Set-Combo $ui.ProfileBox $cfg.updates.profile
     $ui.GamePath.Text = $cfg.paths.game; $ui.EnginePath.Text = $cfg.paths.engine; $ui.SourcePath.Text = $cfg.paths.source
     $ui.DataPath.Text = $cfg.paths.data; $ui.CachePath.Text = $cfg.paths.cache; $ui.LogsPath.Text = $cfg.paths.logs
@@ -289,25 +296,60 @@ function Update-UpdateTexts {
 function Start-UpdateCheck([switch]$Quiet) {
   $ui.RemoteCommitText.Text = 'Checking GitHub ...'
   $c = $cfg
-  Start-Background { param($c) $h = Get-RemoteHead $c; $local = Get-LocalHead $c; @{ Head = $h; Local = $local; Changes = @(Get-RemoteChanges $c $local) } } @($c) {
+  Start-Background { param($c)
+    $h = Get-RemoteHead $c; $local = Get-LocalHead $c
+    $rel = $null; try { $rel = Get-LauncherRelease $c } catch {}
+    @{ Head = $h; Local = $local; Changes = @(Get-RemoteChanges $c $local); Release = $rel } } @($c) {
     param($r, $err)
     if ($err) { $ui.RemoteCommitText.Text = "Could not reach GitHub: $err"; return }
     $h = $r.Head
     $cfg.updates.lastChecked = (Get-Date).ToString('s'); Save-Config $cfg
     $ui.RemoteCommitText.Text = "GitHub ($($cfg.updates.branch)): $($h.Short)  $($h.Message)  ($($h.Date.ToString('dd MMM HH:mm')))"
     $behind = $r.Local -and $r.Local -ne $h.Sha
-    $ui.ChangesView.Text = if (@($r.Changes).Count) { (@($r.Changes) | Sort-Object -Descending) -join "`r`n" } elseif ($behind) { "Newer commit available: $($h.Short) $($h.Message)" } else { 'You are up to date.' }
-    if ($behind) {
+    $ui.ChangesView.Text = if (@($r.Changes).Count) { (@($r.Changes) | Sort-Object -Descending) -join "`r`n" } elseif ($behind) { "Newer commit available: $($h.Short) $($h.Message)" } else { 'The engine source is up to date.' }
+    $rel = $r.Release
+    $script:pendingRelease = $rel
+    if ($rel -and $rel.Newer) {
+      if ($rel.Notes) { $ui.ChangesView.Text = "Launcher $($rel.Version):`r`n$($rel.Notes)`r`n`r`nEngine:`r`n$($ui.ChangesView.Text)" }
+      $inSource = $cfg.paths.source -and $PSScriptRoot.StartsWith($cfg.paths.source, [StringComparison]::OrdinalIgnoreCase)
+      if ($cfg.updates.autoInstallLauncher -and -not $inSource) { Install-LauncherUpdate }
+      else { Show-Banner "Launcher $($rel.Version) is out (you have $script:LauncherVersion): new presets and optimizations." 'Install update' { Install-LauncherUpdate } }
+    } elseif ($behind) {
       $n = @($r.Changes).Count
-      $ui.UpdateBannerText.Text = "Update available: $(if ($n) { "$n new commit(s), " })newest '$($h.Message)'."
-      $ui.UpdateBanner.Visibility = 'Visible'
+      Show-Banner "Engine update available: $(if ($n) { "$n new commit(s), " })newest '$($h.Message)'." 'Update engine' { $ui.NavUpdates.IsChecked = $true; Start-Build }
     } else { $ui.UpdateBanner.Visibility = 'Collapsed' }
-    Set-Status $(if ($behind) { 'An update is available (Updates page).' } else { 'Up to date.' })
+    Set-Status $(if ($behind -or ($rel -and $rel.Newer)) { 'An update is available.' } else { 'Up to date.' })
   }
 }
+
+# The banner above the Play page: a line and one button that does what it says.
+$script:bannerAction = { $ui.NavUpdates.IsChecked = $true }
+function Show-Banner([string]$text, [string]$button, [scriptblock]$action) {
+  $ui.UpdateBannerText.Text = $text; $ui.UpdateBannerButton.Content = $button
+  $script:bannerAction = $action; $ui.UpdateBanner.Visibility = 'Visible'
+}
+
+# Fetches the new launcher files in the background, then offers a restart (settings and logs stay).
+function Install-LauncherUpdate {
+  $v = $script:pendingRelease.Version
+  Show-Banner "Installing launcher $v ..." 'Updates page' { $ui.NavUpdates.IsChecked = $true }
+  Start-Background { param($c) Update-LauncherFiles $c } @($cfg) {
+    param($msg, $err)
+    $v = $script:pendingRelease.Version
+    if ($err) { Show-Banner "Launcher $v is out, but installing it failed: $err" 'Try again' { Install-LauncherUpdate }; return }
+    Show-Banner "Launcher $v installed: new presets and optimizations. Restart to use it." 'Restart now' { Restart-Launcher }
+  }
+}
+
+function Restart-Launcher {
+  if ($script:session) { Show-Message 'Close the game first; the launcher restarts after.'; return }
+  Start-Process -FilePath 'powershell.exe' -ArgumentList @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-WindowStyle', 'Hidden', '-File', ('"{0}"' -f $PSCommandPath))
+  $window.Close()
+}
 $ui.CheckUpdates.Add_Click({ Start-UpdateCheck })
-$ui.UpdateBannerButton.Add_Click({ $ui.NavUpdates.IsChecked = $true })
+$ui.UpdateBannerButton.Add_Click({ & $script:bannerAction })
 $ui.AutoCheckCheck.Add_Click({ $cfg.updates.autoCheck = [bool]$ui.AutoCheckCheck.IsChecked; Save-Config $cfg })
+$ui.AutoLauncherCheck.Add_Click({ $cfg.updates.autoInstallLauncher = [bool]$ui.AutoLauncherCheck.IsChecked; Save-Config $cfg })
 $ui.RepoBox.Add_LostFocus({ if ($ui.RepoBox.Text -match '^[\w.-]+/[\w.-]+$') { $cfg.updates.repo = $ui.RepoBox.Text; Save-Config $cfg } })
 $ui.BranchBox.Add_LostFocus({ if ($ui.BranchBox.Text -match '^[\w./-]+$') { $cfg.updates.branch = $ui.BranchBox.Text; Save-Config $cfg } })
 $ui.ProfileBox.Add_SelectionChanged({ if (-not $script:loading) { $cfg.updates.profile = Get-Combo $ui.ProfileBox; Save-Config $cfg } })
@@ -438,6 +480,12 @@ $window.Add_ContentRendered({
     $window.Close(); return
   }
   $timer.Start()
+  if ($script:justUpdated) {
+    Show-Banner "Updated to launcher $script:LauncherVersion: new presets and optimizations are in. See what is new on the Updates page." 'What is new' {
+      $ui.NavUpdates.IsChecked = $true
+      $cl = Join-Path $PSScriptRoot 'CHANGELOG.md'; if (Test-Path $cl) { $ui.ChangesView.Text = Get-Content -LiteralPath $cl -Raw }
+    }
+  }
   if ($cfg.updates.autoCheck -and -not $NoUpdateCheck) { Start-UpdateCheck -Quiet }
   Update-UpdateTexts
   Set-Status $(if (@(Test-Paths $cfg).Count) { 'Some paths are missing: see the Paths page.' } else { 'Ready.' })

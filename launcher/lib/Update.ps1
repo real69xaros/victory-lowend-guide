@@ -1,8 +1,10 @@
 # Updates from GitHub: the launcher's own files, and the engine (pulled and built from source, never a
 # downloaded executable). The repository and branch are set on the Updates page.
 
-$script:LauncherVersion = '1.1.0'
-$script:LauncherFiles = @('VIctoryLauncher.ps1', 'Launch VIctory.cmd', 'Install.cmd', 'install.ps1', 'README.md', 'ui/Main.xaml',
+$script:LauncherVersion = (Get-Content -LiteralPath (Join-Path (Split-Path $PSScriptRoot -Parent) 'VERSION') -ErrorAction SilentlyContinue | Select-Object -First 1)
+if (-not $script:LauncherVersion) { $script:LauncherVersion = '1.2.0' }
+$script:LauncherVersion = $script:LauncherVersion.Trim()
+$script:LauncherFiles = @('VIctoryLauncher.ps1', 'Launch VIctory.cmd', 'Install.cmd', 'install.ps1', 'README.md', 'VERSION', 'CHANGELOG.md', 'files.txt', 'ui/Main.xaml',
   'lib/Switches.ps1', 'lib/Config.ps1', 'lib/Engine.ps1', 'lib/Update.ps1', 'lib/System.ps1', 'lib/Build-Engine.ps1')
 
 function Get-GitHubJson([string]$url) {
@@ -36,6 +38,30 @@ function Get-LocalHead($cfg) {
 # Updates the launcher's files in place. Inside a git checkout that is the source tree: nothing here (the engine
 # update pulls them). Otherwise each file is fetched at the branch's newest commit and replaced only when all
 # arrived. Returns a line for the user.
+function Get-RawText($cfg, [string]$ref, [string]$path) {
+  [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
+  $url = "https://raw.githubusercontent.com/$($cfg.updates.repo)/$ref/" + ($path -replace ' ', '%20')
+  (Invoke-WebRequest -Uri $url -UseBasicParsing -Headers @{ 'User-Agent' = 'VIctoryLauncher'; 'Cache-Control' = 'no-cache' } -TimeoutSec 20).Content
+}
+
+# The launcher version published on the branch, and the changelog's entries newer than this one:
+# @{ Version; Newer (bool); Notes }.
+function Get-LauncherRelease($cfg) {
+  $v = (Get-RawText $cfg $cfg.updates.branch 'launcher/VERSION').Trim()
+  $notes = ''
+  try {
+    $log = Get-RawText $cfg $cfg.updates.branch 'launcher/CHANGELOG.md'
+    # Entries are "## <version> ..." blocks, newest first: keep those newer than ours.
+    $keep = New-Object System.Collections.Generic.List[string]; $take = $false
+    foreach ($line in ($log -split "`n")) {
+      if ($line -match '^##\s+(\d+\.\d+\.\d+)') { $take = ([version]$Matches[1]) -gt ([version]$script:LauncherVersion) }
+      if ($take) { $keep.Add($line.TrimEnd()) }
+    }
+    $notes = ($keep -join "`r`n").Trim()
+  } catch {}
+  @{ Version = $v; Newer = ([version]$v -gt [version]$script:LauncherVersion); Notes = $notes }
+}
+
 function Update-LauncherFiles($cfg) {
   $here = Split-Path $PSScriptRoot -Parent
   if ($cfg.paths.source -and $here.StartsWith($cfg.paths.source, [StringComparison]::OrdinalIgnoreCase)) {
@@ -45,6 +71,13 @@ function Update-LauncherFiles($cfg) {
   $tmp = Join-Path $env:TEMP "victory-launcher-$($head.Short)"
   New-Item -ItemType Directory -Force $tmp | Out-Null
   [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
+  # The file list of the version being installed (a newer launcher may have more files).
+  $list = $script:LauncherFiles
+  try {
+    $remote = @((Get-RawText $cfg $head.Sha 'launcher/files.txt') -split "`n" | ForEach-Object { $_.Trim() } | Where-Object { $_ -and -not $_.StartsWith('#') })
+    if ($remote.Count -ge 5 -and -not ($remote | Where-Object { $_ -match '\.\.|^[\\/]|:' })) { $list = $remote }
+  } catch {}
+  $script:LauncherFiles = $list
   foreach ($f in $script:LauncherFiles) {
     $dest = Join-Path $tmp $f
     New-Item -ItemType Directory -Force (Split-Path $dest) | Out-Null

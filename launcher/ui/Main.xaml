@@ -369,6 +369,7 @@
             <Button x:Name="Rollback" Content="Use previous engine" Margin="0"/>
           </WrapPanel>
           <CheckBox x:Name="AutoCheckCheck" Content="Check for updates when the launcher starts" Margin="0,14,0,0"/>
+          <CheckBox x:Name="AutoLauncherCheck" Content="Install new launcher versions automatically (new presets and optimizations)"/>
         </StackPanel></Border>
         <Border Style="{StaticResource Card}"><StackPanel>
           <TextBlock Text="What is new" Style="{StaticResource H2}"/>

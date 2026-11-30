@@ -10,7 +10,7 @@
 # and the two shortcuts.
 param([switch]$Local, [switch]$NoStart, [string]$Repo = 'real69xaros/victory-lowend-guide', [string]$Branch = 'main')
 $ErrorActionPreference = 'Stop'
-$files = @('VIctoryLauncher.ps1', 'Launch VIctory.cmd', 'Install.cmd', 'install.ps1', 'README.md', 'ui/Main.xaml',
+$files = @('VIctoryLauncher.ps1', 'Launch VIctory.cmd', 'Install.cmd', 'install.ps1', 'README.md', 'VERSION', 'CHANGELOG.md', 'files.txt', 'ui/Main.xaml',
   'lib/Switches.ps1', 'lib/Config.ps1', 'lib/Engine.ps1', 'lib/Update.ps1', 'lib/System.ps1', 'lib/Build-Engine.ps1')
 $dest = Join-Path $env:LOCALAPPDATA 'VIctoryLauncher\app'
 
@@ -30,6 +30,12 @@ try {
     }
   } else {
     [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
+    # The published file list, if there is one (newer versions may add files).
+    try {
+      $list = (Invoke-WebRequest -Uri "https://raw.githubusercontent.com/$Repo/$Branch/launcher/files.txt" -UseBasicParsing -Headers @{ 'User-Agent' = 'VIctoryLauncher' } -TimeoutSec 30).Content
+      $remote = @($list -split "`n" | ForEach-Object { $_.Trim() } | Where-Object { $_ -and -not $_.StartsWith('#') })
+      if ($remote.Count -ge 5 -and -not ($remote | Where-Object { $_ -match '\.\.|^[\\/]|:' })) { $files = $remote }
+    } catch {}
     foreach ($f in $files) {
       $to = Join-Path $tmp $f; New-Item -ItemType Directory -Force (Split-Path $to) | Out-Null
       $url = "https://raw.githubusercontent.com/$Repo/$Branch/launcher/" + ($f -replace ' ', '%20')
