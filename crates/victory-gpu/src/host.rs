@@ -127,7 +127,19 @@ pub(crate) fn now_ms() -> u64 {
 /// second since the start. Host copies of title memory, staging buffers and
 /// host textures note when they were last used with it.
 pub(crate) fn moment() -> u64 {
-    (crate::frame::current() << 32) | ((now_ms() / 100) & 0xffff_ffff)
+    (crate::frame::current() << 32) | ((tick_ms() / 100) & 0xffff_ffff)
+}
+
+/// Milliseconds since the first call by the system's tick (`GetTickCount64`:
+/// a read of shared memory, 10-16 ms steps), for [`moment`], which every
+/// texture and title-memory lookup stamps: through [`now_ms`] (the
+/// performance counter) those stamps took ~3 ms a frame of the submitting
+/// thread (thread profile of 30 Nov).
+fn tick_ms() -> u64 {
+    // SAFETY: no arguments.
+    let now = unsafe { windows_sys::Win32::System::SystemInformation::GetTickCount64() };
+    static START: OnceLock<u64> = OnceLock::new();
+    now - *START.get_or_init(|| now)
 }
 
 /// Whether `moment` lies at least `ms` milliseconds and `frames` frames

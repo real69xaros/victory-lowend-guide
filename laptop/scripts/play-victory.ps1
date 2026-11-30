@@ -116,6 +116,9 @@ if ($Fast) {
     # goes on to its next frame instead of waiting ~92 ms for the submitting thread (walking: frames
     # 1,764-1,925 -> 1,983-2,069, 142-145 -> 131-138 ms, stutters unchanged). Async present did nothing before.
     $s.VICTORY_PRESENT_PLANES_BEHIND = '1'; $s.VICTORY_PRESENTS_AHEAD = '3'
+    # list upload buffers reused instead of freed on the thread that lands flights (~20 ms a frame of driver
+    # frees in the profile): walking frames 2,001 -> 2,088 on average, 127-133 ms, all reused, 0.2 MB idle
+    $s.VICTORY_LIST_UPLOAD_POOL = '1'
     # frame generation stays opt-in (-FrameGen): at about 7 real fps the frames between show their guesses
     # and input feels later (player, 29 Nov)
     if (!$PSBoundParameters.ContainsKey('Sharpen')) { $Sharpen = 0.5 }

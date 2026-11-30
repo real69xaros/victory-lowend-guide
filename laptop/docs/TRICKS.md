@@ -90,7 +90,7 @@ Status: **kept** (in the preset or a launcher switch worth using), **opt-in** (w
 | 65 | Textures shown empty for want of room, as a flicker metric | kept | control 1,144 on average, 0 with small textures |
 | 66 | 1 MiB small-texture heaps instead of 4 MiB | kept | 396 MiB of heaps for 321 MiB (640 MiB committed); card 3,738 MB, the lowest of all runs |
 | 67 | Working set pinned with a 9 GB hard minimum (`pin-ws.ps1`) | dropped | page faults 3-7k -> 20-85k a frame, 0.7-1.9 fps: the rest of a 16 GB system is squeezed |
-| 68 | List upload pool (Mskh cool_fox e67fe80, `VICTORY_LIST_UPLOAD_POOL=1`) | opt-in | about 100 buffers / 5 MB reused per window; 4.91 fps, 16 stalls, within run noise |
+| 68 | List upload pool (Mskh cool_fox e67fe80, `VICTORY_LIST_UPLOAD_POOL=1`) | -Fast default since 30 Nov (see 117) | about 100 buffers / 5 MB reused per window; 4.91 fps, 16 stalls, within run noise |
 | 69 | Window grid 1 MiB + tails (`VICTORY_WINDOW_KB=1024`, `WINDOW_TAILS=1`) | dropped | windows 2,442 MB, copies 95 -> 169 MB a frame |
 | 70 | Window grid 256 KiB + tails | opt-in for low RAM | windows -770 MB, peak shared 4,326 MB, but copies 251 MB a frame (4.19 fps) |
 | 71 | Close other apps (RAM state) | kept | the same settings ran 4.84 fps or 3.96 fps depending on how much RAM Windows had paged out before the run |
@@ -138,3 +138,6 @@ Status: **kept** (in the preset or a launcher switch worth using), **opt-in** (w
 | 113 | `VICTORY_PRESENTS_AHEAD=2/3` alone | no effect | presents with the interface plane never went behind (see 114) |
 | 114 | `VICTORY_PRESENT_PLANES_BEHIND=1`: a held present carries the interface plane, so composed presents go behind the queue too | kept with ahead 3 (-Fast default) | frames rendered 430-690 s: controls 1,764-1,925; ahead 1: 2,120 / 2,133 (130 ms) but >250 ms 105 / 110; ahead 3: 1,983 / 2,069 (131-138 ms), >250 ms 10 / 10. Captured frames take the old path, so the held path's picture is checked by playing |
 | 115 | Harness: walking tests use the shader cache in place (`VICTORY_CACHE_SHARED`) | kept | the disk ran full with 2.4 GB copies |
+| 116 | `host::moment()` (the last-use stamp of every texture and title-memory lookup) on the system tick instead of the performance counter | kept | the clock read took ~8.6 ms a frame over all threads (profile); walking 1,950 frames (noise range) |
+| 117 | List upload pool again, now that flights land on their own thread | kept (-Fast default) | the late-wait thread spent ~20 ms a frame in driver frees of list uploads (`DestroyAllocation2`); with the pool: 0 allocations, 2,133 / 2,042 walking frames vs 1,950-2,069, 127 / 133 ms, >250 ms 10 |
+| 118 | Steenax6/VIctory-NVID aaefe386: one host copy per physical page (clothes and hair triangles a frame late while moving) | not ported yet | 2,500 lines on files this tree lacks (host/alias.rs, pages.rs, card_copy.rs) |
