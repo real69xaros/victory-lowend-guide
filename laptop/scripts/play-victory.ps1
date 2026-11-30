@@ -112,6 +112,10 @@ if ($Fast) {
     $s.VICTORY_TEXTURE_KEEP_MS = '8000'
     # present on its own thread, our helper threads above normal (walking test 30 Nov: stutters >250 ms 37 -> 7-21)
     $s.VICTORY_ASYNC_PRESENT = '1'; $s.VICTORY_HELPER_PRIORITY = '1'
+    # 30 Nov: presents with the interface plane go behind the queue too, up to 3 in the line: the title
+    # goes on to its next frame instead of waiting ~92 ms for the submitting thread (walking: frames
+    # 1,764-1,925 -> 1,983-2,069, 142-145 -> 131-138 ms, stutters unchanged). Async present did nothing before.
+    $s.VICTORY_PRESENT_PLANES_BEHIND = '1'; $s.VICTORY_PRESENTS_AHEAD = '3'
     # frame generation stays opt-in (-FrameGen): at about 7 real fps the frames between show their guesses
     # and input feels later (player, 29 Nov)
     if (!$PSBoundParameters.ContainsKey('Sharpen')) { $Sharpen = 0.5 }

@@ -60,13 +60,38 @@ enum Held {
     Running,
     /// With [`present_behind`]: the title's present of a frame, due after
     /// what the queue holds before it: the host texture shown, the state
-    /// the title's lists leave it in, and the frame's number.
-    Present(windows::Win32::Graphics::Direct3D12::ID3D12Resource, u32, u64),
+    /// the title's lists leave it in, the interface plane blended over it
+    /// (`crate::compose`) with its state, and the frame's number.
+    Present(
+        windows::Win32::Graphics::Direct3D12::ID3D12Resource,
+        u32,
+        Option<(windows::Win32::Graphics::Direct3D12::ID3D12Resource, u32)>,
+        u64,
+    ),
 }
 
 /// Presents that are in a queue's line and have not run ([`Held::Present`]).
 #[cfg(windows)]
 static PRESENTS_HELD: AtomicU64 = AtomicU64::new(0);
+
+/// How many presents may wait in the line at once (`VICTORY_PRESENTS_AHEAD`,
+/// 1 to 4; 1 as before). With one, a present that finds the frame before
+/// still in the line runs the old way and the title waits for the
+/// submitting thread (thread profile of 30 Nov: ~92 ms a frame in
+/// `release_held_now`); with more, the title goes on to its next frame.
+#[cfg(windows)]
+fn planes_behind() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| std::env::var_os("VICTORY_PRESENT_PLANES_BEHIND").is_some_and(|v| v == "1"))
+}
+
+#[cfg(windows)]
+fn presents_ahead() -> u64 {
+    static MOST: std::sync::OnceLock<u64> = std::sync::OnceLock::new();
+    *MOST.get_or_init(|| {
+        std::env::var("VICTORY_PRESENTS_AHEAD").ok().and_then(|v| v.trim().parse().ok()).unwrap_or(1).clamp(1, 4)
+    })
+}
 
 /// Whether a present goes behind the queue's line and returns at once
 /// (`VICTORY_ASYNC_PRESENT=1`; needs [`behind`] and presents that do not
@@ -136,11 +161,14 @@ fn present_behind() -> bool {
 /// the queue `this` holds. False if it has to run the old way.
 #[cfg(windows)]
 fn send_behind(this: This, planes: u32, plane_parameters: *const Plane) -> bool {
-    if this.is_null() || planes == 0 || PRESENTS_HELD.load(Ordering::Relaxed) != 0 {
+    if this.is_null() || planes == 0 || PRESENTS_HELD.load(Ordering::Relaxed) >= presents_ahead() {
         return false;
     }
-    // Two planes are blended (`crate::compose`) by the present in line.
-    if planes > 1 && crate::compose::on() {
+    // Two planes blended (`crate::compose`): only with
+    // `VICTORY_PRESENT_PLANES_BEHIND=1`, which takes the interface plane
+    // into the line too. (Without it every present with the interface ran
+    // the old way, so `VICTORY_ASYNC_PRESENT` did nothing with it.)
+    if planes > 1 && crate::compose::on() && !planes_behind() {
         return false;
     }
     let frame = FRAMES.load(Ordering::Relaxed) + 1;
@@ -167,9 +195,27 @@ fn send_behind(this: This, planes: u32, plane_parameters: *const Plane) -> bool 
     let state = crate::resource::host_transition(resource, COPY_SOURCE).map_or(COPY_SOURCE, |(_, before)| before);
     crate::resource::host_transition(resource, state);
     let texture = texture.clone();
+    // The second plane, as `present_now` finds it, and the state the lists
+    // leave it in (looked at, not changed).
+    const PIXEL_SHADER_RESOURCE: u32 = 0x80;
+    let interface = (planes > 1 && crate::compose::on())
+        // SAFETY: the title passes `planes` descriptions of PLANE_STRIDE bytes.
+        .then(|| unsafe { plane_parameters.cast::<u8>().add(PLANE_STRIDE).cast::<Plane>().as_ref() })
+        .flatten()
+        .filter(|p| p.count > 0 && !p.resources.is_null())
+        // SAFETY: the plane lists `count` resources.
+        .map(|p| unsafe { *p.resources })
+        .filter(|&r| r != resource)
+        .and_then(|r| {
+            let t = crate::resource::host_resource(r)?.clone();
+            let s = crate::resource::host_transition(r, PIXEL_SHADER_RESOURCE)
+                .map_or(PIXEL_SHADER_RESOURCE, |(_, before)| before);
+            crate::resource::host_transition(r, s);
+            Some((t, s))
+        });
     let sent = hold(this, || {
         PRESENTS_HELD.fetch_add(1, Ordering::Relaxed);
-        Held::Present(texture, state, frame)
+        Held::Present(texture, state, interface, frame)
     });
     if sent {
         PRESENTS_BEHIND.fetch_add(1, Ordering::Relaxed);
@@ -901,10 +947,10 @@ fn release_held_now(all: bool) {
                             }
                         }
                     }
-                    Held::Present(texture, state, frame) => {
+                    Held::Present(texture, state, interface, frame) => {
                         let show = || {
                             if let Some(host) = crate::host::host() {
-                                let _ = host.present(&texture, state, None, frame);
+                                let _ = host.present(&texture, state, interface.as_ref().map(|(t, s)| (t, *s)), frame);
                             }
                         };
                         if all {
