@@ -119,6 +119,9 @@ if ($Fast) {
     # list upload buffers reused instead of freed on the thread that lands flights (~20 ms a frame of driver
     # frees in the profile): walking frames 2,001 -> 2,088 on average, 127-133 ms, all reused, 0.2 MB idle
     $s.VICTORY_LIST_UPLOAD_POOL = '1'
+    # the heap buffer pass makes its views on 4 threads (after the made lock was striped): slot loop 41 -> 29 ms
+    # a pass, walking 2,178-2,262 -> 2,406 frames, 122 ms median
+    $s.VICTORY_HEAP_PASS_THREADS = '4'
     # frame generation stays opt-in (-FrameGen): at about 7 real fps the frames between show their guesses
     # and input feels later (player, 29 Nov)
     if (!$PSBoundParameters.ContainsKey('Sharpen')) { $Sharpen = 0.5 }

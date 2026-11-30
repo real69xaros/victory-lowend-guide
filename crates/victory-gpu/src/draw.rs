@@ -2358,7 +2358,83 @@ impl State {
         // Of the slots looked at, those whose record is the one seen at
         // their last look (a view written again as it was).
         let mut same = 0u64;
+        // `VICTORY_HEAP_PASS_THREADS=N`: the views are made on N threads (each
+        // slot's own stripe of the heap's `made` lock), and what they found is
+        // noted here in slot order, as the loop below does one by one.
+        let threads = heap_pass_threads();
+        if threads > 1 && slots.len() >= 4096 {
+            let mut todo: Vec<(u32, u64, crate::heap_pass::Record, Option<u32>)> = Vec::with_capacity(slots.len());
+            for &index in &slots {
+                let Some(handle) = heap.handle(index) else {
+                    ranges.forget(index);
+                    continue;
+                };
+                let record = crate::descriptor::record_at(handle);
+                let entry = crate::descriptor::record_entry(record);
+                same += u64::from(ranges.record_of(index) == Some(record));
+                ranges.forget(index);
+                if host.tabled_recently(index, frame) {
+                    SPLIT[0].fetch_add(1, Ordering::Relaxed);
+                    if skip_tabled() {
+                        continue;
+                    }
+                }
+                todo.push((index, handle, record, entry));
+            }
+            enum Found {
+                Nothing,
+                Orphan,
+                Copy(std::sync::Arc<crate::shadow::Shadow>, u64, u64),
+            }
+            let mut found: Vec<Found> = (0..todo.len()).map(|_| Found::Nothing).collect();
+            let chunk = todo.len().div_ceil(threads);
+            struct Shared<'a>(&'a crate::descriptor::host::HostHeap);
+            // SAFETY: the host heap's state is behind its own locks (the
+            // stripes of `made`, `kept`, the sets); `mirror` is called from
+            // many recording threads at once already.
+            unsafe impl Sync for Shared<'_> {}
+            let shared = Shared(host);
+            std::thread::scope(|scope| {
+                for (part, out) in todo.chunks(chunk).zip(found.chunks_mut(chunk)) {
+                    let shared = &shared;
+                    scope.spawn(move || {
+                        for (&(index, handle, _, _), out) in part.iter().zip(out.iter_mut()) {
+                            let Some(view) = shared.0.mirror(index, handle, true) else {
+                                continue;
+                            };
+                            *out = match crate::descriptor::host::buffer_copy(&view) {
+                                Some((shadow, address, len)) => Found::Copy(shadow, address, len),
+                                None if crate::descriptor::host::buffer_range(&view).is_some_and(|(_, len)| len > 0) => Found::Orphan,
+                                None => Found::Nothing,
+                            };
+                        }
+                    });
+                }
+            });
+            if alive && let Some(why) = crate::descriptor::host::device_removed() {
+                GONE.store(true, Ordering::Relaxed);
+                tracing::error!(why, "the host device went while buffer views of the heap were made (on {threads} threads)");
+                crate::host::log_removal_context();
+            }
+            for ((index, _, record, entry), f) in todo.into_iter().zip(found) {
+                match f {
+                    Found::Nothing => {}
+                    Found::Orphan => ranges.orphan(index, record, entry),
+                    Found::Copy(shadow, address, len) => {
+                        #[cfg(feature = "diagnostics")]
+                        if host.shows(index, &shadow.buffer) == Some(false) {
+                            HEAP_VIEWS_ELSEWHERE.fetch_add(1, Ordering::Relaxed);
+                        }
+                        let key = std::sync::Arc::as_ptr(&shadow) as usize;
+                        ranges.keep(index, key, &shadow, address, address + len, record, entry);
+                    }
+                }
+            }
+        }
         for (n, &index) in slots.iter().enumerate() {
+            if threads > 1 && slots.len() >= 4096 {
+                break;
+            }
             let Some(handle) = heap.handle(index) else {
                 ranges.forget(index);
                 continue;
@@ -5502,4 +5578,11 @@ fn skip_tabled() -> bool {
 fn heap_pass_every() -> u64 {
     static N: std::sync::OnceLock<u64> = std::sync::OnceLock::new();
     *N.get_or_init(|| std::env::var("VICTORY_HEAP_PASS_EVERY").ok().and_then(|v| v.trim().parse().ok()).unwrap_or(1).clamp(1, 8))
+}
+
+/// `VICTORY_HEAP_PASS_THREADS` (1 to 8, 1 unless set): threads that make the
+/// views of the heap buffer pass ([`State::heap_buffers_marked`]).
+fn heap_pass_threads() -> usize {
+    static N: std::sync::OnceLock<usize> = std::sync::OnceLock::new();
+    *N.get_or_init(|| std::env::var("VICTORY_HEAP_PASS_THREADS").ok().and_then(|v| v.trim().parse().ok()).unwrap_or(1).clamp(1, 8))
 }
