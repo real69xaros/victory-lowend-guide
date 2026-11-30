@@ -59,7 +59,7 @@ function Set-UiFromConfig {
     $ui.PresetList.SelectedItem = @($ui.PresetList.Items | Where-Object { $_.Name -eq $cfg.preset })[0]
     Set-Combo $ui.ConsoleBox $g.console; Set-Combo $ui.OutputBox $g.output
     $ui.SharpenSlider.Value = [double]$g.sharpen; $ui.DehazeSlider.Value = [double]$g.dehaze
-    Set-Combo $ui.AnisoBox $g.maxAniso; Set-Combo $ui.DropMipsBox $g.dropMips; Set-Combo $ui.BudgetBox $g.textureBudgetMB
+    Set-Combo $ui.AnisoBox $g.maxAniso; Set-Combo $ui.OverlayBox $(if ($g.overlay) { $g.overlay } else { 'full' }); Set-Combo $ui.DropMipsBox $g.dropMips; Set-Combo $ui.BudgetBox $g.textureBudgetMB
     $ui.KeepSlider.Value = [double]$g.textureKeepS; $ui.FrameGenCheck.IsChecked = [bool]$g.frameGen; Set-Combo $ui.FrameGenXBox $g.frameGenX
     $ui.PresentsBehindCheck.IsChecked = [bool]$p.presentsBehind; Set-Combo $ui.PresentsAheadBox $p.presentsAhead
     Set-Combo $ui.HeapThreadsBox $p.heapPassThreads; $ui.ListPoolCheck.IsChecked = [bool]$p.listUploadPool
@@ -89,7 +89,7 @@ function Read-Pages {
   $g = $cfg.graphics; $p = $cfg.performance
   $g.console = Get-Combo $ui.ConsoleBox; $g.output = Get-Combo $ui.OutputBox
   $g.sharpen = [Math]::Round($ui.SharpenSlider.Value, 2); $g.dehaze = [Math]::Round($ui.DehazeSlider.Value, 2)
-  $g.maxAniso = [int](Get-Combo $ui.AnisoBox); $g.dropMips = [int](Get-Combo $ui.DropMipsBox); $g.textureBudgetMB = [int](Get-Combo $ui.BudgetBox)
+  $g.maxAniso = [int](Get-Combo $ui.AnisoBox); $g.overlay = Get-Combo $ui.OverlayBox; $g.dropMips = [int](Get-Combo $ui.DropMipsBox); $g.textureBudgetMB = [int](Get-Combo $ui.BudgetBox)
   $g.textureKeepS = [int]$ui.KeepSlider.Value; $g.frameGen = [bool]$ui.FrameGenCheck.IsChecked; $g.frameGenX = [int](Get-Combo $ui.FrameGenXBox)
   $p.presentsBehind = [bool]$ui.PresentsBehindCheck.IsChecked; $p.presentsAhead = [int](Get-Combo $ui.PresentsAheadBox)
   $p.heapPassThreads = [int](Get-Combo $ui.HeapThreadsBox); $p.listUploadPool = [bool]$ui.ListPoolCheck.IsChecked
@@ -120,6 +120,7 @@ function Update-Overrides {
 function Update-PathProblems {
   $pp = @(Test-Paths $cfg)
   $ui.PathProblems.Text = ($pp -join "`n")
+  $ui.SetupPCPlay.Visibility = if (-not $cfg.paths.engine -or -not (Test-Path -LiteralPath $cfg.paths.engine)) { 'Visible' } else { 'Collapsed' }
   $ui.PlayButton.IsEnabled = ($pp.Count -eq 0) -and -not $script:session
 }
 
@@ -151,6 +152,8 @@ foreach ($n in 'ConsoleBox', 'OutputBox', 'AnisoBox', 'DropMipsBox', 'BudgetBox'
   $ui[$n].Add_SelectionChanged({ Read-Pages })
 }
 foreach ($n in 'SharpenSlider', 'DehazeSlider', 'KeepSlider') { $ui[$n].Add_ValueChanged({ Read-Pages }) }
+# The stats box is a taste, not a speed setting: it does not make the preset Custom.
+$ui.OverlayBox.Add_SelectionChanged({ if (-not $script:loading) { $cfg.graphics.overlay = Get-Combo $ui.OverlayBox; Save-Config $cfg; Update-Env; Set-Status "Stats box: $($cfg.graphics.overlay) (F1 in the game cycles it)." } })
 foreach ($n in 'FrameGenCheck', 'PresentsBehindCheck', 'ListPoolCheck', 'FillAheadCheck', 'CardSyncCheck', 'SmallTexCheck', 'UploadGuardCheck', 'AmbientSettleCheck', 'AsyncPresentCheck', 'HelperPrioCheck') {
   $ui[$n].Add_Click({ Read-Pages })
 }
@@ -361,6 +364,17 @@ function Start-Build([switch]$NoPull) {
   Set-Status 'Building the engine ...'
 }
 $ui.UpdateEngine.Add_Click({ Start-Build })
+# Set up my PC: a visible window that installs the build tools (winget), clones and builds; the paths are
+# taken when it finishes.
+function Start-SetupPC {
+  if ($script:setup -and -not $script:setup.HasExited) { Show-Message 'Setup is already running in its own window.'; return }
+  if (-not (Ask "Set up this PC to build the engine?`n`nInstalls Git, Rust and the Visual Studio C++ build tools if missing (Windows asks for approval once), gets the source and builds victory.exe. About 10 GB and 20-40 minutes. It runs in a window of its own.")) { return }
+  $script:setup = Start-Process -FilePath 'powershell.exe' -PassThru -ArgumentList @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File',
+    ('"{0}"' -f (Join-Path $PSScriptRoot 'lib\Setup-PC.ps1')), '-Repo', $cfg.updates.repo, '-Branch', $cfg.updates.branch)
+  Set-Status 'Setting up this PC in its own window ...'
+}
+$ui.SetupPC.Add_Click({ Start-SetupPC })
+$ui.SetupPCPlay.Add_Click({ Start-SetupPC })
 $ui.GetSource.Add_Click({
   if ($script:build) { return }
   try {
@@ -444,6 +458,15 @@ $timer.Interval = [TimeSpan]::FromMilliseconds(1000)
 $timer.Add_Tick({
   if ($script:session) { try { Update-Live } catch { Write-LauncherLog "live: $($_.Exception.Message)" } }
   if ($script:build) { Update-BuildLog }
+  if ($script:setup -and $script:setup.HasExited) {
+    $ok = $script:setup.ExitCode -eq 0; $script:setup = $null
+    if ($ok) {
+      $cfg.paths.source = Join-Path $script:AppHome 'source'; $cfg.paths.engine = Join-Path $script:AppHome 'engine\victory.exe'
+      Save-Config $cfg; Set-UiFromConfig; Update-UpdateTexts
+      Set-Status 'This PC is set up: the engine is built.'
+      Show-Message 'Setup finished: the engine is built. Set your game on the Paths page if it is not found, then press PLAY.'
+    } else { Set-Status 'Setup stopped (see its window for why).' }
+  }
   foreach ($j in @($script:jobs)) {
     if ($j.Handle.IsCompleted) {
       [void]$script:jobs.Remove($j)

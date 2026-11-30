@@ -15,10 +15,10 @@ function New-DefaultConfig {
     paths       = [ordered]@{ game = ''; engine = ''; source = ''; data = ''; cache = ''; logs = (Join-Path $env:LOCALAPPDATA 'VIctoryLauncher\logs') }
     preset      = 'Fast'
     graphics    = [ordered]@{ console = 'series-s'; output = '1280x720'; sharpen = 0.5; dehaze = 0.03; frameGen = $false; frameGenX = 2;
-                              dropMips = 2; textureBudgetMB = 1536; textureKeepS = 8; maxAniso = 0 }
+                              dropMips = 2; textureBudgetMB = 1536; textureKeepS = 8; maxAniso = 0; overlay = 'full' }
     performance = [ordered]@{ presentsBehind = $true; presentsAhead = 3; heapPassThreads = 4; listUploadPool = $true; asyncPresent = $true;
                               helperPriority = $true; fillAheadKeep = $true; cardSyncBatch = $true; smallTextures = $true; uploadGuard = $true;
-                              ambientSettle = $true; bakeSourcesMB = 64; processPriority = 'AboveNormal' }
+                              ambientSettle = $true; bakeSourcesMB = 512; processPriority = 'AboveNormal' }
     advanced    = [ordered]@{ logLevel = 'info'; overrides = [ordered]@{} }
     updates     = [ordered]@{ autoCheck = $true; autoInstallLauncher = $true; repo = 'real69xaros/victory-lowend-guide'; branch = 'main'; lastChecked = ''; profile = 'diag' }
     ui          = [ordered]@{ minimizeOnPlay = $false; keepSessions = 30; lastSeenVersion = '' }
@@ -28,6 +28,7 @@ function New-DefaultConfig {
 # Applies a preset to a config (graphics + performance). 'Custom' leaves it as it is.
 function Set-Preset($cfg, [string]$name) {
   $d = New-DefaultConfig
+  if ($cfg.graphics -and $cfg.graphics.overlay) { $d.graphics.overlay = $cfg.graphics.overlay }   # a taste, not a speed setting: kept
   switch ($name) {
     'Fast'     { $cfg.graphics = $d.graphics; $cfg.performance = $d.performance }
     'Low VRAM' { $cfg.graphics = $d.graphics; $cfg.performance = $d.performance
@@ -61,6 +62,7 @@ function Get-GameEnvironment($cfg) {
   }
   # Ray-traced and volumetric passes left out (their hash list lives in the source tree).
   $rt = if ($cfg.paths.source) { Join-Path $cfg.paths.source 'scripts\rt_off_hashes.txt' } else { '' }
+  if (-not $rt -or -not (Test-Path -LiteralPath $rt)) { $rt = Join-Path (Split-Path $PSScriptRoot -Parent) 'data\rt_off_hashes.txt' }   # shipped with the launcher
   if ($rt -and (Test-Path -LiteralPath $rt)) {
     $e.VICTORY_SKIP_PIPELINES = (Get-Content -LiteralPath $rt -Raw).Trim() + ',6f225b641c5b0708,5dc3b25986622949'
   }
@@ -73,6 +75,8 @@ function Get-GameEnvironment($cfg) {
   if ([double]$g.dehaze -gt 0) { $e.VICTORY_DEHAZE = ('{0:0.###}' -f [double]$g.dehaze).Replace(',', '.') }
   if ([int]$g.maxAniso -gt 0) { $e.VICTORY_MAX_ANISO = "$($g.maxAniso)" }
   if ($g.frameGen) { $e.VICTORY_VI_FRAMEGEN = '1'; $e.VICTORY_VI_FRAMEGEN_X = "$($g.frameGenX)" }
+  # The on-screen stats box (top left): full, the frame rate alone, or none. F1 in the game cycles it.
+  switch ($g.overlay) { 'fps' { $e.VICTORY_FPS_COUNTER = 'fps' } 'off' { $e.VICTORY_FPS_COUNTER = '0' } }
   # Performance page
   if ($p.fillAheadKeep) { $e.VICTORY_FILL_AHEAD_KEEP = '1' }
   if ($p.cardSyncBatch) { $e.VICTORY_CARD_SYNC_BATCH = '1'; $e.VICTORY_CARD_HASH_LEN = '1'; $e.VICTORY_CARD_HASH_WIDE = '1' }
@@ -120,13 +124,14 @@ $script:SwitchCatalog = @(
   @{ n = 'VICTORY_AMBIENT_SETTLE'; d = 'Room light settles by the clock, not the frame count (fog cap no longer lags).' }
   @{ n = 'VICTORY_ASYNC_PRESENT'; d = 'Presents on a thread of their own.' }
   @{ n = 'VICTORY_HELPER_PRIORITY'; d = 'Our helper threads above normal priority.' }
-  @{ n = 'VICTORY_BAKE_SOURCES_MB'; d = 'Megabytes a skin-bake draw may upload of its own textures first (64). Higher may stop black faces in cutscenes.' }
+  @{ n = 'VICTORY_BAKE_SOURCES_MB'; d = 'Megabytes a skin-bake draw may upload of its own textures first. 512 (presets) fixed black and red faces in the diner cutscene; 64 left them.' }
   @{ n = 'VICTORY_LEVELS_ON_DEMAND'; d = 'Texture levels given memory as needed. Off made fast turning much worse (167 vs 134 ms).' }
   @{ n = 'VICTORY_MAX_ANISO'; d = 'Anisotropic filtering cap (0 = the game''s own). 4 gave no speed.' }
   @{ n = 'VICTORY_RETIRE_LEAN'; d = 'Descriptor slots rewritten with the same object let it go at once. No gain measured.' }
   @{ n = 'VICTORY_INPLACE'; d = 'Title memory read in place, without copies. No gain measured.' }
   @{ n = 'VICTORY_LATE_WAIT_LISTS'; d = 'Lists in the air before a settle (256). 512/1024 gave more stutters.' }
   @{ n = 'VICTORY_SCRATCH_SPARE_MB'; d = 'Upload scratch kept spare (128). Higher changed nothing.' }
+  @{ n = 'VICTORY_FPS_COUNTER'; d = 'The stats box in the top left: unset = full, fps = the frame rate alone, 0 = none. F1 in the game cycles it.' }
   @{ n = 'VICTORY_LOG'; d = 'Log detail: error, warn, info, debug.' }
 )
 

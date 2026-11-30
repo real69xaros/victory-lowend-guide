@@ -2,6 +2,18 @@
 
 Newest first. The launcher shows the entries newer than your version when an update is out.
 
+## 1.3.0 (30 Nov 2026)
+- Black and red faces in cutscenes fixed: the presets let a character's skin bake upload 512 MB of its own
+  textures first (it was 64; in the diner cutscene faces were baked from missing textures).
+- On-screen stats box: choose full / fps only / off on the Graphics page. With an engine built from this
+  version, F1 in the game cycles it.
+- The engine now hashes its hot lookups with a faster hash (rebuild the engine on the Updates page).
+- Set up my PC: one button (Play page when no engine is found, and the Updates page) installs Git, Rust and
+  the Visual Studio C++ build tools through Windows' installer if they are missing, gets the source and
+  builds the engine, in a window of its own. Only the game is needed from you.
+- The list of ray-traced and volumetric passes the presets leave out ships with the launcher: players
+  without a source folder no longer run them (they cost a lot of speed).
+
 ## 1.2.0 (30 Nov 2026)
 - New versions install themselves when the launcher starts (Updates page: you can turn it off), with a
   Restart button and these notes.

@@ -3214,19 +3214,19 @@ struct Deferred {
     kept: Vec<windows::core::IUnknown>,
     /// Buffer ranges refreshed since the last title copy (host copy,
     /// address, bytes): refreshing them again would find the same bytes.
-    refreshed: std::collections::HashSet<(usize, usize, usize)>,
+    refreshed: crate::fast::Set<(usize, usize, usize)>,
     /// With [`list_reuse`]: the host pipelines the list has kept, by
     /// address ([`HostList::first_bind`]).
-    bound: std::collections::HashSet<usize>,
+    bound: crate::fast::Set<usize>,
     /// With [`list_reuse`]: upload memory filled from title memory since
     /// the last title copy (source, bytes): its host GPU address, which a
     /// second fill would find holding the same bytes
     /// ([`HostList::fill_scratch`]).
-    filled: std::collections::HashMap<(usize, usize), u64>,
+    filled: crate::fast::Map<(usize, usize), u64>,
     /// Textures whose contents the list brings up to date.
     textures: std::collections::HashSet<usize>,
     /// Last GPU source copied into each aliased host texture in this list.
-    texture_aliases: std::collections::HashMap<usize, usize>,
+    texture_aliases: crate::fast::Map<usize, usize>,
     /// Bottom-of-pipe writes, done once the list has run: address, what,
     /// bytes.
     writes: Vec<(usize, crate::queue::Written, usize)>,

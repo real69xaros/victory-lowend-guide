@@ -30,6 +30,7 @@
 //! last recorded, so a present still in the air reads what it was recorded
 //! with. On by default; `VICTORY_FPS_COUNTER=fps` shows the frame rate
 //! alone, `VICTORY_FPS_COUNTER=0` leaves the frame as the title drew it.
+//! In the game, F1 cycles full box -> frame rate alone -> hidden.
 
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicU32, Ordering};
@@ -49,13 +50,67 @@ enum Mode {
     All,
 }
 
-fn mode() -> Mode {
+fn start_mode() -> Mode {
     static MODE: std::sync::OnceLock<Mode> = std::sync::OnceLock::new();
     *MODE.get_or_init(|| match std::env::var("VICTORY_FPS_COUNTER").as_deref() {
         Ok("0") => Mode::Off,
         Ok("fps") => Mode::Rate,
         _ => Mode::All,
     })
+}
+
+/// The box as it is now: the switch's mode at the start, then F1 in the game's window cycles
+/// full box -> frame rate alone -> hidden -> full box.
+fn mode() -> Mode {
+    // 0: as the switch said; 1-3: All, Rate, Off chosen with F1.
+    static CHOSEN: AtomicU32 = AtomicU32::new(0);
+    let now = match CHOSEN.load(Ordering::Relaxed) {
+        1 => Mode::All,
+        2 => Mode::Rate,
+        3 => Mode::Off,
+        _ => start_mode(),
+    };
+    if f1_pressed() {
+        let next = match now {
+            Mode::All => 2,
+            Mode::Rate => 3,
+            Mode::Off => 1,
+        };
+        CHOSEN.store(next, Ordering::Relaxed);
+        return match next {
+            1 => Mode::All,
+            2 => Mode::Rate,
+            _ => Mode::Off,
+        };
+    }
+    now
+}
+
+/// Whether F1 went down since the last look, while a window of this process is in front (a key
+/// pressed in another program does nothing here). Looked at once a frame shown.
+fn f1_pressed() -> bool {
+    #[cfg(windows)]
+    {
+        #[link(name = "user32")]
+        unsafe extern "system" {
+            fn GetAsyncKeyState(key: i32) -> i16;
+            fn GetForegroundWindow() -> isize;
+            fn GetWindowThreadProcessId(window: isize, process: *mut u32) -> u32;
+        }
+        const VK_F1: i32 = 0x70;
+        static DOWN: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+        // SAFETY: plain Win32 queries with no pointers but the out value.
+        let down = unsafe { GetAsyncKeyState(VK_F1) } < 0;
+        if DOWN.swap(down, Ordering::Relaxed) || !down {
+            return false;
+        }
+        let mut pid = 0u32;
+        // SAFETY: as above.
+        unsafe { GetWindowThreadProcessId(GetForegroundWindow(), &mut pid) };
+        pid == std::process::id()
+    }
+    #[cfg(not(windows))]
+    false
 }
 
 /// The frame rate just measured.

@@ -16,6 +16,7 @@
 //! `present` (swap chain).
 
 #[cfg(windows)]
+mod fast;
 mod ambient;
 #[cfg(all(windows, feature = "diagnostics"))]
 mod backreads;

@@ -165,6 +165,7 @@
                 <Button x:Name="StopButton" Content="Stop the game" Margin="0,10,0,0" IsEnabled="False"/>
                 <TextBlock x:Name="PlayStatus" Style="{StaticResource Hint}" Margin="0,12,0,0" Text="Ready."/>
                 <TextBlock x:Name="PathProblems" Foreground="{StaticResource Bad}" TextWrapping="Wrap" FontSize="12"/>
+                <Button x:Name="SetupPCPlay" Content="Set up my PC (builds the engine)" Margin="0,10,0,0" Visibility="Collapsed"/>
               </StackPanel>
             </Border>
             <Border Style="{StaticResource Card}">
@@ -177,7 +178,7 @@
               <StackPanel>
                 <TextBlock Text="Keys" Style="{StaticResource H2}"/>
                 <TextBlock Style="{StaticResource Sub}" FontFamily="Cascadia Mono, Consolas" FontSize="12"
-                  Text="Move    W A S D     A     Enter&#x0a;Camera  mouse       B     Backspace&#x0a;LB      Q           X / Y X / Y&#x0a;RB      E           Menu  Esc&#x0a;L3      F           View  Tab&#x0a;R3      H           D-pad arrows&#x0a;A controller is best for the triggers."/>
+                  Text="Move    W A S D     A     Enter&#x0a;Camera  mouse       B     Backspace&#x0a;LB      Q           X / Y X / Y&#x0a;RB      E           Menu  Esc&#x0a;L3      F           View  Tab&#x0a;R3      H           D-pad arrows&#x0a;F1      stats box: full / fps / hidden&#x0a;A controller is best for the triggers."/>
               </StackPanel>
             </Border>
           </StackPanel>
@@ -203,6 +204,9 @@
           <TextBlock Text="Anisotropic filtering cap"/>
           <ComboBox x:Name="AnisoBox" HorizontalAlignment="Left" Margin="0,4,0,0"><ComboBoxItem Content="0"/><ComboBoxItem Content="2"/><ComboBoxItem Content="4"/><ComboBoxItem Content="8"/><ComboBoxItem Content="16"/></ComboBox>
           <TextBlock Text="0 keeps the game's own. A cap of 4 gave no speed in tests." Style="{StaticResource Hint}"/>
+          <TextBlock Text="On-screen stats (top left)"/>
+          <ComboBox x:Name="OverlayBox" HorizontalAlignment="Left" Margin="0,4,0,0"><ComboBoxItem Content="full"/><ComboBoxItem Content="fps"/><ComboBoxItem Content="off"/></ComboBox>
+          <TextBlock Text="The box with fps, CPU, GPU, VRAM and RAM. Press F1 in the game to cycle full / fps only / hidden." Style="{StaticResource Hint}"/>
         </StackPanel></Border>
         <Border Style="{StaticResource Card}"><StackPanel>
           <TextBlock Text="Textures" Style="{StaticResource H2}"/>
@@ -258,7 +262,7 @@
           <TextBlock Text="Cutscenes and process" Style="{StaticResource H2}"/>
           <StackPanel Orientation="Horizontal"><TextBlock Text="Skin-bake upload limit (MB)" Width="190" VerticalAlignment="Center"/>
             <ComboBox x:Name="BakeMBBox" MinWidth="80"><ComboBoxItem Content="64"/><ComboBoxItem Content="128"/><ComboBoxItem Content="256"/><ComboBoxItem Content="512"/></ComboBox></StackPanel>
-          <TextBlock Text="How much of its own textures a character's skin bake may upload first. Higher may stop black faces in cutscenes (being tested)." Style="{StaticResource Hint}"/>
+          <TextBlock Text="How much of its own textures a character's skin bake may upload first. 512 fixed black and red faces in cutscenes; 64 left them." Style="{StaticResource Hint}"/>
           <StackPanel Orientation="Horizontal"><TextBlock Text="Game priority" Width="190" VerticalAlignment="Center"/>
             <ComboBox x:Name="PriorityBox" MinWidth="120"><ComboBoxItem Content="Normal"/><ComboBoxItem Content="AboveNormal"/><ComboBoxItem Content="High"/></ComboBox></StackPanel>
           <TextBlock Text="AboveNormal puts the game ahead of background apps. High can starve Windows' own input and sound." Style="{StaticResource Hint}"/>
@@ -362,6 +366,7 @@
           <TextBlock x:Name="RemoteCommitText" Style="{StaticResource Sub}" Margin="0,0,0,12"/>
           <WrapPanel>
             <Button x:Name="CheckUpdates" Content="Check now"/>
+            <Button x:Name="SetupPC" Style="{StaticResource Primary}" Content="Set up my PC"/>
             <Button x:Name="GetSource" Content="Get source (git clone)"/>
             <Button x:Name="UpdateEngine" Style="{StaticResource Primary}" Content="Update and build engine"/>
             <Button x:Name="BuildOnly" Content="Build without pulling"/>
@@ -378,7 +383,7 @@
         <Border Style="{StaticResource Card}"><StackPanel>
           <TextBlock Text="Build" Style="{StaticResource H2}"/>
           <TextBox x:Name="BuildLogView" Style="{StaticResource Mono}" Height="220"/>
-          <TextBlock Text="Needs git, Rust (rustup.rs) and the Visual Studio C++ build tools. The first build takes 10-20 minutes and ~3 GB of disk; later ones about a minute." Style="{StaticResource Hint}" Margin="0,8,0,0"/>
+          <TextBlock Text="Needs git, Rust and the Visual Studio C++ build tools: Set up my PC installs the missing ones through Windows' installer (winget), gets the source and builds the engine, in a window of its own. The first build takes 10-20 minutes and ~3 GB of disk; later ones about a minute." Style="{StaticResource Hint}" Margin="0,8,0,0"/>
         </StackPanel></Border>
         <Border Style="{StaticResource Card}"><StackPanel>
           <TextBlock Text="Source" Style="{StaticResource H2}"/>

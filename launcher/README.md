@@ -27,8 +27,10 @@ Downloaded the repository as a zip instead? Double-click **`Install.cmd`** in th
 
 1. **Paths** page: point it at your game (`game_scarlett_master.exe`, build 1.0.2.1 from your own console)
    and the engine (`victory.exe`). It finds them on its own if they are in the usual places.
-2. No engine yet? **Updates** page: **Get source (git clone)**, then **Update and build engine**
-   (needs git, Rust and the Visual Studio C++ build tools; the first build takes 10-20 minutes).
+2. No engine (`victory.exe`) yet? Press **Set up my PC** (Play page). It installs Git, Rust and the Visual
+   Studio C++ build tools through Windows' installer if they are missing (Windows asks for approval once),
+   gets the source and builds the engine, in a window of its own: about 10 GB and 20-40 minutes. Nothing
+   prebuilt is downloaded; the engine is compiled on your PC.
 3. **Play** page: keep the **Fast** preset and press **PLAY**.
 
 **Nothing to install.** It is Windows PowerShell 5.1 and WPF, which every Windows 10/11 PC has. It is all

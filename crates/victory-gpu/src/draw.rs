@@ -83,8 +83,8 @@ thread_local! {
     static PASS_SOURCED: std::cell::Cell<[u64; 4]> = const { std::cell::Cell::new([0; 4]) };
     /// The tables a pixel shader reads as a skin bake does
     /// ([`bake_tables`]), by the shader's hash.
-    static BAKE_TABLES: std::cell::RefCell<std::collections::HashMap<String, Option<BakeTables>>> =
-        std::cell::RefCell::new(std::collections::HashMap::new());
+    static BAKE_TABLES: std::cell::RefCell<crate::fast::Map<String, Option<BakeTables>>> =
+        std::cell::RefCell::new(crate::fast::Map::default());
 }
 
 /// The milliseconds of every frame the pass that uploads textures picked

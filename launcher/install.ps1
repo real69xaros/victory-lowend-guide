@@ -11,7 +11,7 @@
 param([switch]$Local, [switch]$NoStart, [string]$Repo = 'real69xaros/victory-lowend-guide', [string]$Branch = 'main')
 $ErrorActionPreference = 'Stop'
 $files = @('VIctoryLauncher.ps1', 'Launch VIctory.cmd', 'Install.cmd', 'install.ps1', 'README.md', 'VERSION', 'CHANGELOG.md', 'files.txt', 'ui/Main.xaml',
-  'lib/Switches.ps1', 'lib/Config.ps1', 'lib/Engine.ps1', 'lib/Update.ps1', 'lib/System.ps1', 'lib/Build-Engine.ps1')
+  'lib/Switches.ps1', 'lib/Config.ps1', 'lib/Engine.ps1', 'lib/Update.ps1', 'lib/System.ps1', 'lib/Build-Engine.ps1', 'lib/Setup-PC.ps1', 'data/rt_off_hashes.txt')
 $dest = Join-Path $env:LOCALAPPDATA 'VIctoryLauncher\app'
 
 Write-Host ''

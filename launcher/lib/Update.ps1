@@ -5,7 +5,7 @@ $script:LauncherVersion = (Get-Content -LiteralPath (Join-Path (Split-Path $PSSc
 if (-not $script:LauncherVersion) { $script:LauncherVersion = '1.2.0' }
 $script:LauncherVersion = $script:LauncherVersion.Trim()
 $script:LauncherFiles = @('VIctoryLauncher.ps1', 'Launch VIctory.cmd', 'Install.cmd', 'install.ps1', 'README.md', 'VERSION', 'CHANGELOG.md', 'files.txt', 'ui/Main.xaml',
-  'lib/Switches.ps1', 'lib/Config.ps1', 'lib/Engine.ps1', 'lib/Update.ps1', 'lib/System.ps1', 'lib/Build-Engine.ps1')
+  'lib/Switches.ps1', 'lib/Config.ps1', 'lib/Engine.ps1', 'lib/Update.ps1', 'lib/System.ps1', 'lib/Build-Engine.ps1', 'lib/Setup-PC.ps1', 'data/rt_off_hashes.txt')
 
 function Get-GitHubJson([string]$url) {
   [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
