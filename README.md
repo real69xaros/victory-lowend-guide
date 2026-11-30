@@ -114,6 +114,9 @@ It lands on your Desktop and in the Start Menu. Details in [launcher/README.md](
 
    `--warm all` writes every shader into the cache; plain `translate --pipelines` only checks them and keeps
    nothing. Engines from before 30 Nov 2026 filed warmed shaders under a key the game never asked for.
+   The engine asks Windows for Microsoft's DirectX 12 Agility runtime 1.620: put `D3D12Core.dll` from the
+   `Microsoft.Direct3D.D3D12` 1.620.2 NuGet package (`build/native/bin/x64/`) in a `D3D12` folder beside
+   `victory.exe`, or the engine cannot open the graphics card (the launcher does this for you).
 3. Start the desired preset from the repository root.
 
    ```powershell

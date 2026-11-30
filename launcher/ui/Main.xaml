@@ -360,7 +360,7 @@
       <!-- UPDATES -->
       <TabItem><ScrollViewer VerticalScrollBarVisibility="Auto"><StackPanel Margin="28,24,28,20" MaxWidth="900" HorizontalAlignment="Left">
         <TextBlock Text="Updates" Style="{StaticResource H1}"/>
-        <TextBlock Text="Everything is built from public source. The only file fetched is Microsoft's own DirectX 12 runtime, on Windows 10, checked for Microsoft's signature." Style="{StaticResource Sub}" Margin="0,0,0,18"/>
+        <TextBlock Text="Everything is built from public source. The only file fetched is Microsoft's own DirectX 12 runtime (D3D12Core.dll), kept only with Microsoft's signature." Style="{StaticResource Sub}" Margin="0,0,0,18"/>
         <Border Style="{StaticResource Card}"><StackPanel>
           <TextBlock Text="Status" Style="{StaticResource H2}"/>
           <TextBlock x:Name="LauncherVersionText" Style="{StaticResource Sub}"/>

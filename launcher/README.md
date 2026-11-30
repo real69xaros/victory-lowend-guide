@@ -40,7 +40,7 @@ It removes the shortcuts and `%LOCALAPPDATA%\VIctoryLauncher`. Never delete `pow
 
 **Nothing to install.** It is Windows PowerShell 5.1 and WPF, which every Windows 10/11 PC has. It is all
 readable source: no executable is shipped. The one file it fetches is Microsoft's own DirectX 12 runtime
-(`D3D12Core.dll` from Microsoft's NuGet package, on Windows 10 only, used only with Microsoft's valid signature).
+(`D3D12Core.dll` from Microsoft's NuGet package, put in `engine\D3D12\`, used only with Microsoft's valid signature).
 
 ## Session reports
 

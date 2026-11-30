@@ -40,8 +40,8 @@ Copy-Item -LiteralPath $out -Destination $Engine -Force
 $pdb = [IO.Path]::ChangeExtension($out, 'pdb')
 if (Test-Path -LiteralPath $pdb) { Copy-Item -LiteralPath $pdb -Destination ([IO.Path]::ChangeExtension($Engine, 'pdb')) -Force }
 Say "INSTALLED $Engine"
-# Windows 10: Microsoft's DirectX 12 runtime beside the engine (lib\Agility.ps1).
+# Microsoft's DirectX 12 runtime beside the engine (lib\Agility.ps1): the engine does not start without it.
 try { . (Join-Path $PSScriptRoot 'Agility.ps1'); Say "DirectX 12 Agility runtime: $(Install-Agility (Split-Path $Engine))" }
-catch { Say "DirectX 12 Agility runtime not installed: $($_.Exception.Message). On Windows 10 the game may stop at its first frames." }
+catch { Say "DirectX 12 Agility runtime not installed yet: $($_.Exception.Message). The launcher tries again before the next start." }
 Say 'If the shader translator or the build kind (release / diag) changed, press Pre-build shaders once (Play page).'
 exit 0

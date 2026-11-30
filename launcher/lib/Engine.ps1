@@ -4,6 +4,9 @@
 function Start-Game($cfg) {
   $problems = @(Test-Paths $cfg)
   if ($problems.Count) { throw ($problems -join "`n") }
+  # The engine's DirectX 12 runtime (lib\Agility.ps1): without it an engine that asks for it cannot start.
+  try { $ag = Confirm-Agility $cfg.paths.engine; Write-LauncherLog "DirectX 12 runtime: $ag" }
+  catch { throw "The engine needs Microsoft's DirectX 12 runtime (D3D12Core.dll) and it could not be fetched: $($_.Exception.Message). Check the internet connection and press PLAY again." }
   $stamp = Get-Date -Format 'yyyyMMdd-HHmmss'
   $dir = Join-Path $cfg.paths.logs "session-$stamp-$($cfg.preset -replace '\s', '')"
   New-Item -ItemType Directory -Force $dir | Out-Null

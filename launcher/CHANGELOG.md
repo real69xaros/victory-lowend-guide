@@ -2,6 +2,12 @@
 
 Newest first. The launcher shows the entries newer than your version when an update is out.
 
+## 1.4.3 (30 Nov 2026)
+- IMPORTANT fix: an engine built from today's source would not start on any Windows without Microsoft's DirectX 12
+  runtime beside it ("The D3D12 SDK version configuration of the host exe is invalid"), and the launcher fetched it
+  on Windows 10 only. Now it makes sure of it before every PLAY and pre-build, on every Windows (fetched once,
+  about 40 seconds, only kept with Microsoft's signature). Just update the launcher and press PLAY.
+
 ## 1.4.2 (30 Nov 2026)
 - Session reports also go out when the launcher was closed before the game: the next start sends what was
   missed (sessions of the last two days, at most three).

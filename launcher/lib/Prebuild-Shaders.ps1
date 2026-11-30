@@ -5,6 +5,7 @@
 $ErrorActionPreference = 'Continue'
 . (Join-Path $PSScriptRoot 'Switches.ps1')
 . (Join-Path $PSScriptRoot 'Config.ps1')
+. (Join-Path $PSScriptRoot 'Agility.ps1')
 function Fail($t) { Write-Host ''; Write-Host "STOPPED: $t" -ForegroundColor Red; Write-Host 'Press Enter to close.'; [void](Read-Host); exit 1 }
 
 Write-Host 'VIctory Launcher - pre-build the shader cache (made by Real_Xaros)' -ForegroundColor Cyan
@@ -17,6 +18,7 @@ if (-not (Test-Path -LiteralPath $rpf)) { Fail "shaders.rpf is not beside the ga
 if (-not $cfg.paths.cache) { Fail 'No shader cache folder: set one on the Paths page.' }
 if (-not (Test-Path -LiteralPath $cfg.paths.cache)) { New-Item -ItemType Directory -Force $cfg.paths.cache | Out-Null }
 
+try { Write-Host "DirectX 12 runtime: $(Confirm-Agility $cfg.paths.engine)" } catch { Fail "The engine needs Microsoft's DirectX 12 runtime and it could not be fetched: $($_.Exception.Message)" }
 $envs = Get-GameEnvironment $cfg
 foreach ($k in @($envs.Keys)) { Set-Item -Path "env:$k" -Value "$($envs[$k])" }
 # Two threads left for Windows, at least one for the work.

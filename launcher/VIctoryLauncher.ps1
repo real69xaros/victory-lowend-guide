@@ -22,6 +22,7 @@ trap {
 . (Join-Path $PSScriptRoot 'lib\Engine.ps1')
 . (Join-Path $PSScriptRoot 'lib\Update.ps1')
 . (Join-Path $PSScriptRoot 'lib\System.ps1')
+. (Join-Path $PSScriptRoot 'lib\Agility.ps1')
 
 # ---- window -------------------------------------------------------------------------------------------------
 $xamlText = Get-Content -LiteralPath (Join-Path $PSScriptRoot 'ui\Main.xaml') -Raw
@@ -57,7 +58,7 @@ function Ask([string]$t) { [Windows.MessageBox]::Show($window, $t, 'VIctory Laun
 # Runs a script block on a runspace of its own; $done gets its result on the UI thread (polled by the timer).
 function Start-Background([scriptblock]$work, [object[]]$arguments, [scriptblock]$done) {
   $ps = [powershell]::Create()
-  $libs = @('Switches', 'Config', 'Engine', 'Update', 'System') | ForEach-Object { Join-Path $PSScriptRoot "lib\$_.ps1" }
+  $libs = @('Switches', 'Config', 'Engine', 'Update', 'System', 'Agility') | ForEach-Object { Join-Path $PSScriptRoot "lib\$_.ps1" }
   # One script: the libraries dot-sourced into its scope, then the work run as a child of it (it sees them).
   [void]$ps.AddScript({ param($libs, $work, $workArgs) foreach ($l in $libs) { . $l }; & ([scriptblock]::Create($work)) @workArgs })
   [void]$ps.AddArgument($libs).AddArgument($work.ToString()).AddArgument(@($arguments))
