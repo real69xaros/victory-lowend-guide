@@ -2163,6 +2163,14 @@ impl State {
         if FRAME.swap(frame, Ordering::Relaxed) == frame {
             return Some(gpu);
         }
+        // `VICTORY_HEAP_PASS_EVERY=N`: the pass in every Nth frame only. Until
+        // presents went behind the queue (30 Nov) the frame count moved so that
+        // the pass ran in every other frame (0.5 a frame, ~75 ms each); now it
+        // runs in every one (~57 ms each, ~55 ms a frame).
+        let every = heap_pass_every();
+        if every > 1 && !frame.is_multiple_of(every) {
+            return Some(gpu);
+        }
         // `VICTORY_HEAP_PASS_MARKED` (off unless set): the pass that looks
         // only at marked slots, in place of everything below.
         if crate::heap_pass::marked() {
@@ -5487,4 +5495,11 @@ static SPLIT: [AtomicU64; 9] = [const { AtomicU64::new(0) }; 9];
 fn skip_tabled() -> bool {
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
     *ON.get_or_init(|| std::env::var_os("VICTORY_HEAP_PASS_SKIP_TABLED").is_some_and(|v| v == "1"))
+}
+
+/// `VICTORY_HEAP_PASS_EVERY` (1 to 8, 1 unless set): the pass over the heap's
+/// buffer views runs in every Nth frame ([`State::heap_buffers`]).
+fn heap_pass_every() -> u64 {
+    static N: std::sync::OnceLock<u64> = std::sync::OnceLock::new();
+    *N.get_or_init(|| std::env::var("VICTORY_HEAP_PASS_EVERY").ok().and_then(|v| v.trim().parse().ok()).unwrap_or(1).clamp(1, 8))
 }
