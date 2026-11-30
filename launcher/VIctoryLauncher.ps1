@@ -4,6 +4,18 @@
 param([switch]$NoUpdateCheck, [string]$Snapshot)
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName PresentationFramework, PresentationCore, WindowsBase, System.Windows.Forms
+# The launcher's window is started hidden: an error that stops it would leave nothing on screen. It is shown
+# in a box and kept in crash.log beside the settings.
+trap {
+  $where = "$($_.InvocationInfo.ScriptName | Split-Path -Leaf):$($_.InvocationInfo.ScriptLineNumber)"
+  $text = "$($_.Exception.Message)`r`n(at $where)"
+  try {
+    $dir = Join-Path $env:LOCALAPPDATA 'VIctoryLauncher'; New-Item -ItemType Directory -Force $dir | Out-Null
+    Add-Content -LiteralPath (Join-Path $dir 'crash.log') -Value "$(Get-Date -Format s)  $text`r`n$($_.ScriptStackTrace)`r`n"
+  } catch {}
+  [void][System.Windows.Forms.MessageBox]::Show("The launcher stopped:`r`n`r`n$text`r`n`r`nSend a screenshot of this to Real_Xaros. It is also in %LOCALAPPDATA%\VIctoryLauncher\crash.log. Deleting settings.json in that folder starts the launcher with fresh settings.", 'VIctory Launcher')
+  exit 1
+}
 
 . (Join-Path $PSScriptRoot 'lib\Switches.ps1')
 . (Join-Path $PSScriptRoot 'lib\Config.ps1')
@@ -22,6 +34,13 @@ if (-not $Snapshot -and -not (Test-Path -LiteralPath $script:ConfigPath)) { Save
 # A preset other than Custom is taken as it is in this version: new optimizations in an update reach you.
 if ($cfg.preset -ne 'Custom' -and $script:Presets.Contains($cfg.preset)) {
   $overrides = $cfg.advanced.overrides; Set-Preset $cfg $cfg.preset; $cfg.advanced.overrides = $overrides
+  if (-not $Snapshot) { Save-Config $cfg }
+}
+# Engines are built without the diagnostics feature from 1.3.9 on: its timers cost ~10 % of the frame
+# (walking 120-126 ms vs 133-141 ms, 30 Nov). Once, for launchers that had the old default.
+if (-not $cfg.updates.releaseMoved) {
+  $cfg.updates.releaseMoved = $true
+  if ($cfg.updates.profile -eq 'diag') { $cfg.updates.profile = 'release'; $script:profileMoved = $true }
   if (-not $Snapshot) { Save-Config $cfg }
 }
 $script:justUpdated = $cfg.ui.lastSeenVersion -and $cfg.ui.lastSeenVersion -ne $script:LauncherVersion
@@ -550,7 +569,11 @@ $window.Add_ContentRendered({
     $window.Close(); return
   }
   $timer.Start()
-  if ($script:justUpdated) {
+  if ($script:profileMoved) {
+    Show-Banner "About 10% more fps is ready: engines are now built without the diagnostics timers. Press Update and build engine once, then Pre-build shaders (the shader cache is new for this build)." 'Go to Updates' {
+      $ui.NavUpdates.IsChecked = $true
+    }
+  } elseif ($script:justUpdated) {
     Show-Banner "Updated to launcher $script:LauncherVersion: new presets and optimizations are in. See what is new on the Updates page." 'What is new' {
       $ui.NavUpdates.IsChecked = $true
       $cl = Join-Path $PSScriptRoot 'CHANGELOG.md'; if (Test-Path $cl) { $ui.ChangesView.Text = Get-Content -LiteralPath $cl -Raw }

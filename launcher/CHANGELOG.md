@@ -2,6 +2,13 @@
 
 Newest first. The launcher shows the entries newer than your version when an update is out.
 
+## 1.3.9 (30 Nov 2026)
+- About 10% more fps: the engine is now built without the diagnostics feature, whose timers cost a tenth of each
+  frame (walking 120-126 ms vs 133-141 ms on an RTX 3050 laptop). Press **Update and build engine** once, then
+  **Pre-build shaders** (the new build keeps its own shader cache).
+- If the launcher ever stops on start, it now says why in a box and in %LOCALAPPDATA%\VIctoryLauncher\crash.log
+  (before, the window just never appeared).
+
 ## 1.3.8 (30 Nov 2026)
 - Session reports: after each play the launcher sends a short report to the developer's Discord channel (your PC's
   parts, your settings, the fps, where the frame time went, and the game log's last lines; your user name and

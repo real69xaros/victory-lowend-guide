@@ -40,5 +40,5 @@ Copy-Item -LiteralPath $out -Destination $Engine -Force
 $pdb = [IO.Path]::ChangeExtension($out, 'pdb')
 if (Test-Path -LiteralPath $pdb) { Copy-Item -LiteralPath $pdb -Destination ([IO.Path]::ChangeExtension($Engine, 'pdb')) -Force }
 Say "INSTALLED $Engine"
-Say 'If the shader translator changed, the first start translates new shaders (slower start once).'
+Say 'If the shader translator or the build kind (release / diag) changed, press Pre-build shaders once (Play page).'
 exit 0
