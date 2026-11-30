@@ -116,21 +116,37 @@ type Factory = *const Object;
 /// Opens `path` for reading; the file object owns the handle.
 extern "system" fn open_file(_: Factory, path: *const u16, iid: *const Guid, out: Out) -> HRESULT {
     const GENERIC_READ: u32 = 0x8000_0000;
-    const FILE_SHARE_READ: u32 = 1;
+    // Read, write and delete shared: the game only reads, and a program that
+    // holds the file open for writing (a torrent client seeding the game's
+    // folder, an antivirus) no longer makes the open fail. With read alone the
+    // open failed with "used by another process" and the title stopped at its
+    // start (felicienradio/cold-project-vi 670b53d: movies.rpf, anim.rpf).
+    const FILE_SHARE_ALL: u32 = 1 | 2 | 4;
     const OPEN_EXISTING: u32 = 3;
+    const ERROR_SHARING_VIOLATION: i32 = 32;
     if path.is_null() {
         return E_INVALIDARG;
     }
-    // Goes through `files`, so paths on our virtual drives work too.
-    let handle = super::files::CreateFileW(
-        path,
-        GENERIC_READ,
-        FILE_SHARE_READ,
-        std::ptr::null(),
-        OPEN_EXISTING,
-        0,
-        std::ptr::null_mut(),
-    );
+    // Goes through `files`, so paths on our virtual drives work too. A file
+    // another program holds without sharing (a scan that ends) is asked for
+    // again for up to 5 seconds.
+    let mut tries = 0;
+    let handle = loop {
+        let handle = super::files::CreateFileW(
+            path,
+            GENERIC_READ,
+            FILE_SHARE_ALL,
+            std::ptr::null(),
+            OPEN_EXISTING,
+            0,
+            std::ptr::null_mut(),
+        );
+        if handle as isize != -1 || tries >= 25 || std::io::Error::last_os_error().raw_os_error() != Some(ERROR_SHARING_VIOLATION) {
+            break handle;
+        }
+        tries += 1;
+        std::thread::sleep(std::time::Duration::from_millis(200));
+    };
     // SAFETY: the title passes a NUL-terminated path.
     let name = unsafe {
         let len = (0..).take_while(|&i| *path.add(i) != 0).count();

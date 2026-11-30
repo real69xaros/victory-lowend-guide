@@ -127,7 +127,12 @@ impl Target {
 
 /// The readback resources and the allocation the pixels belong to.
 pub(crate) struct Back {
-    buffer: ID3D12Resource,
+    /// `Option` only so [`Drop`] can hand it back to [`POOL`].
+    buffer: Option<ID3D12Resource>,
+    /// Its size as made (a [`pool_size`]).
+    size: u64,
+    /// Landed: the list that wrote it has run, so it may be written again.
+    landed: std::sync::atomic::AtomicBool,
     footprints: Vec<D3D12_PLACED_SUBRESOURCE_FOOTPRINT>,
     rows: Vec<u32>,
     mips: u32,
@@ -178,7 +183,14 @@ pub(crate) fn record(list: &ID3D12GraphicsCommandList, target: Target) -> Option
             .checked_mul(u64::from(format.Depth))?;
         total = total.max(footprint.Offset.checked_add(pitched)?);
     }
-    let buffer = host.read_back_buffer(total)?;
+    let size = pool_size(total);
+    let buffer = match take(size) {
+        Some(buffer) => buffer,
+        None => {
+            MADE.fetch_add(1, Ordering::Relaxed);
+            host.read_back_buffer(size)?
+        }
+    };
     // With device-removed data on: a page fault in it, alive or freed, is
     // reported under this name (it was "unnamed").
     crate::host::name_frame(&buffer, || format!("texback read-back buffer of {total} bytes"));
@@ -198,11 +210,78 @@ pub(crate) fn record(list: &ID3D12GraphicsCommandList, target: Target) -> Option
         // SAFETY: an open list; the texture is in the copy-source state.
         unsafe { list.CopyTextureRegion(&to, 0, 0, 0, &from, None) };
     }
-    Some(Back { buffer, footprints, rows, mips, layout: target.layout, ticket: target.ticket })
+    Some(Back {
+        buffer: Some(buffer),
+        size,
+        landed: std::sync::atomic::AtomicBool::new(false),
+        footprints,
+        rows,
+        mips,
+        layout: target.layout,
+        ticket: target.ticket,
+    })
 }
 
 /// Once the list has run, tile its texels back into the same title allocation.
+/// Read-back buffers kept for the next read-backs, by size (`VICTORY_READBACK_POOL=0`: one made for every
+/// read-back and let go after it, as before). Every texture a shader wrote that the title reads back cost a
+/// committed buffer made and freed (on an AMD card 74,000 made in a run, 62 with a pool: trustno1-coder/VIctory-NVIDIA
+/// f9eaf5e / AntoninMichelq 3640f2a). Kept: up to [`POOL_BYTES`].
+static POOL: std::sync::Mutex<Vec<(u64, ID3D12Resource)>> = std::sync::Mutex::new(Vec::new());
+const POOL_BYTES: u64 = 256 << 20;
+/// Read-back buffers made (counted against those reused, said now and then).
+static MADE: AtomicU64 = AtomicU64::new(0);
+static REUSED: AtomicU64 = AtomicU64::new(0);
+
+fn pool_on() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| std::env::var_os("VICTORY_READBACK_POOL").is_none_or(|v| v != "0"))
+}
+
+/// The size a read-back buffer for `bytes` is made with: a power of two from 64 KiB, so buffers fit later
+/// read-backs of other sizes.
+fn pool_size(bytes: u64) -> u64 {
+    if pool_on() { bytes.max(64 << 10).next_power_of_two() } else { bytes }
+}
+
+/// A kept buffer of exactly `size` bytes, if one is free.
+fn take(size: u64) -> Option<ID3D12Resource> {
+    if !pool_on() {
+        return None;
+    }
+    let mut pool = POOL.lock().unwrap_or_else(|e| e.into_inner());
+    let at = pool.iter().position(|(s, _)| *s == size)?;
+    let reused = REUSED.fetch_add(1, Ordering::Relaxed) + 1;
+    if reused.is_power_of_two() && reused >= 1024 {
+        tracing::info!(reused, made = MADE.load(Ordering::Relaxed), "texture read-back buffers reused (VICTORY_READBACK_POOL)");
+    }
+    Some(pool.swap_remove(at).1)
+}
+
+impl Back {
+    fn buffer(&self) -> &ID3D12Resource {
+        self.buffer.as_ref().expect("a read-back's buffer, until it is dropped")
+    }
+}
+
+impl Drop for Back {
+    /// A landed read-back's buffer (the list that wrote it has run) goes back to [`POOL`].
+    fn drop(&mut self) {
+        if !pool_on() || !self.landed.load(Ordering::Acquire) {
+            return;
+        }
+        let Some(buffer) = self.buffer.take() else { return };
+        let mut pool = POOL.lock().unwrap_or_else(|e| e.into_inner());
+        let kept: u64 = pool.iter().map(|(s, _)| *s).sum();
+        if kept + self.size <= POOL_BYTES {
+            pool.push((self.size, buffer));
+        }
+    }
+}
+
 pub(crate) fn land(back: &Back) {
+    // Run: its buffer may be written again once the read-back is let go.
+    back.landed.store(true, Ordering::Release);
     static COPIED: AtomicU64 = AtomicU64::new(0);
     static STALE: AtomicU64 = AtomicU64::new(0);
     let _mapping = crate::watch::title_memory_reading();
@@ -224,7 +303,7 @@ pub(crate) fn land(back: &Back) {
     let mut data = std::ptr::null_mut();
     // SAFETY: our read-back buffer, written by the list that has run.
     unsafe {
-        if back.buffer.Map(0, None, Some(&mut data)).is_err() || data.is_null() {
+        if back.buffer().Map(0, None, Some(&mut data)).is_err() || data.is_null() {
             return;
         }
     }
@@ -239,12 +318,12 @@ pub(crate) fn land(back: &Back) {
             static ONCE: std::sync::Once = std::sync::Once::new();
             ONCE.call_once(|| tracing::warn!(?e, mip, slice, "a texture copied back could not be tiled"));
             // SAFETY: mapped above.
-            unsafe { back.buffer.Unmap(0, None) };
+            unsafe { back.buffer().Unmap(0, None) };
             return;
         }
     }
     // SAFETY: mapped above.
-    unsafe { back.buffer.Unmap(0, None) };
+    unsafe { back.buffer().Unmap(0, None) };
     crate::host::copy_mapped(at as *mut u8, tiled.as_ptr(), size, true);
     let copied = COPIED.fetch_add(1, Ordering::Relaxed) + 1;
     if copied == 1 || copied.is_multiple_of(128) {

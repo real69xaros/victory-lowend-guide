@@ -136,6 +136,11 @@ function Get-SessionStats([string]$log) {
       $hits = [int]$Matches[1]; $misses = [int]$Matches[2]
     }
   }
+  # The first world minutes are loading (shaders, the driver's pipelines): with enough play after them, the
+  # medians leave out the first 90 s of world lines (one every ~5 s), else the first third.
+  $st.loadingLeftOut = 0
+  if ($rows.Count -ge 30) { $st.loadingLeftOut = 18 } elseif ($rows.Count -ge 6) { $st.loadingLeftOut = [int]($rows.Count / 3) }
+  if ($st.loadingLeftOut) { $rows = [System.Collections.Generic.List[object]]@($rows | Select-Object -Skip $st.loadingLeftOut) }
   $med = { param($i) $v = @($rows | ForEach-Object { $_[$i] } | Sort-Object); if ($v.Count) { $v[[int]($v.Count / 2)] } else { 0 } }
   $st.worldSamples = $rows.Count
   foreach ($n in @(@('fps', 0), @('msFrame', 1), @('preparing', 2), @('copies', 3), @('textures', 4), @('copyingBack', 5), @('draws', 6), @('heapPass', 7))) {
@@ -165,10 +170,11 @@ function Send-SessionReport($cfg, [string]$sessionDir, $sum, [string]$version) {
     "**Launcher $version** | player ``$($cfg.ui.reportId.Substring(0, 8))`` | preset **$($cfg.preset)** | $mins min"
     "PC: $cpu | $($hw.GpuName) $vram GB | $($hw.RamGB) GB RAM | GPU scheduling $hags | $plan"
     "Settings: $(if ($e) { "$($e.VICTORY_DISPLAY_MODE), drop mips $($e.VICTORY_TEXTURE_DROP_MIPS), budget $($e.VICTORY_TEXTURE_BUDGET_MB) MB, frame gen $(if ($e.VICTORY_VI_FRAMEGEN) { 'on' } else { 'off' }), heap threads $($e.VICTORY_HEAP_PASS_THREADS)" } else { '?' })"
-    "Result: median **$($sum.fpsMedian) fps**, best $($sum.fpsBest), $($sum.vramMB) MB VRAM, exit $($sum.exitCode)$(if (@($sum.problems).Count) { ", PROBLEMS: $(@($sum.problems) -join ', ')" })"
+    "Result: $(if ($stats.worldSamples) { "in the world **$($stats.fps) fps**" } else { '**never reached the world**' }) | all frames incl. menus and loading: median $($sum.fpsMedian), best $($sum.fpsBest) | $($sum.vramMB) MB VRAM | exit $($sum.exitCode)$(if (@($sum.problems).Count) { " | PROBLEMS: $(@($sum.problems) -join ', ')" })"
   )
   if ($stats.worldSamples) {
-    $lines += "World ($($stats.worldSamples) samples): $($stats.msFrame) ms/frame, preparing $($stats.preparing) (copies $($stats.copies), textures $($stats.textures)), copying back $($stats.copyingBack), heap pass $($stats.heapPass), $($stats.draws) draws | stutters >250 ms $($stats.long250), >900 ms $($stats.long900)"
+    $stut = if ($stats.long250 + $stats.long900 -gt 0 -or ($e -and $e.VICTORY_FRAME_LOG -eq '1')) { "stutters >250 ms $($stats.long250), >900 ms $($stats.long900)" } else { 'stutters not logged by this build' }
+    $lines += "World ($($stats.worldSamples) samples after $($stats.loadingLeftOut) of loading): $($stats.fps) fps, $($stats.msFrame) ms/frame, preparing $($stats.preparing) (copies $($stats.copies), textures $($stats.textures)), copying back $($stats.copyingBack), heap pass $($stats.heapPass), $($stats.draws) draws | $stut"
   } else { $lines += 'World: never reached (no frame with over 500 draws in the log)' }
   if ($null -ne $stats.cacheHits) { $lines += "Shader cache: $($stats.cacheHits) found, $($stats.cacheMisses) translated" }
   $content = ($lines -join "`n")

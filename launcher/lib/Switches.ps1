@@ -116,6 +116,7 @@ function Get-GameEnvironment($cfg) {
     VICTORY_TEXTURE_ROOM_PERCENT = '94'; VICTORY_TEXTURE_CATCHUP = '1'; VICTORY_TEXTURE_STAGE_MS = '180'
     VICTORY_HEAP_PASS_MARKED = '1'
     VICTORY_JOIN_COPIES = '1'   # adjacent title-memory copies joined: ~3% more frames walking (TRICKS 132)
+    VICTORY_FRAME_LOG = '1'     # long frames logged in release builds too (session reports count stutters; no cost measured)
   }
   # Ray-traced and volumetric passes left out (their hash list lives in the source tree).
   $rt = if ($cfg.paths.source) { Join-Path $cfg.paths.source 'scripts\rt_off_hashes.txt' } else { '' }

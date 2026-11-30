@@ -21,7 +21,7 @@
 //! the pass is taken only with `VICTORY_HEAP_PASS_MARKED` ([`marked`]);
 //! unset, `draw::State::heap_buffers` runs as it always did.
 
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap};
 use std::hash::{BuildHasherDefault, Hasher};
 
 /// A hasher for the pass's integer keys (slots, entries, copy addresses):
@@ -52,7 +52,6 @@ impl Hasher for IntHasher {
 
 type Fast = BuildHasherDefault<IntHasher>;
 type FastMap<K, V> = HashMap<K, V, Fast>;
-type FastSet<K> = HashSet<K, Fast>;
 
 /// Passes between two looks at every slot, besides those marked.
 pub(crate) const FULL_EVERY: u64 = 256;
@@ -137,7 +136,10 @@ struct Slot {
 
 struct Copy<C> {
     copy: C,
-    slots: FastSet<u32>,
+    /// Its slots, with the span each reads: a stale span is worked out from
+    /// these alone (it looked each slot up in `Picked::slots`, a lookup in a
+    /// tree of ~300,000 slots per slot: the pass's "spans" 10-17 ms).
+    slots: FastMap<u32, (u64, u64)>,
     from: u64,
     to: u64,
     /// A slot went: the span is worked out again from those left.
@@ -292,12 +294,12 @@ impl<C: Clone> Picked<C> {
         self.slots.insert(slot, Slot { copy: key, from, to, record });
         let c = self.copies.entry(key).or_insert_with(|| Copy {
             copy: copy.clone(),
-            slots: FastSet::default(),
+            slots: FastMap::default(),
             from,
             to,
             stale: false,
         });
-        c.slots.insert(slot);
+        c.slots.insert(slot, (from, to));
         c.from = c.from.min(from);
         c.to = c.to.max(to);
     }
@@ -346,16 +348,15 @@ impl<C: Clone> Picked<C> {
                 .filter_map(|(key, (from, to))| Some((self.copies.get(&key)?.copy.clone(), from, to)))
                 .collect();
         }
-        let slots = &self.slots;
         self.copies
             .values_mut()
             .map(|c| {
                 if c.stale {
                     c.stale = false;
                     let (mut from, mut to) = (u64::MAX, 0);
-                    for s in c.slots.iter().filter_map(|s| slots.get(s)) {
-                        from = from.min(s.from);
-                        to = to.max(s.to);
+                    for &(f, t) in c.slots.values() {
+                        from = from.min(f);
+                        to = to.max(t);
                     }
                     (c.from, c.to) = (from, to);
                 }

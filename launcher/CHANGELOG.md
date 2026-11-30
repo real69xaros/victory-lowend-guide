@@ -2,6 +2,17 @@
 
 Newest first. The launcher shows the entries newer than your version when an update is out.
 
+## 1.4.5 (1 Dec 2026)
+- Engine (press **Update and build engine**, then **Pre-build shaders**):
+  - No more start crash when a torrent client or antivirus holds a game file open (from cold-project-vi).
+  - Fewer stalls in cutscenes: the game's threads take the memory-mapping lock in turn (from AntoninMichelq's fork).
+  - Texture read-back buffers are reused instead of made for every read-back (the AMD forks measured 74,000 made
+    in a run down to 62).
+  - A step of the per-frame heap pass works from what it keeps instead of looking every slot up again.
+- After an engine update the launcher offers **Pre-build shaders** right away.
+- Session reports: the fps in the world (after loading) is the headline, menus and loading apart; stutters are
+  counted in release builds too.
+
 ## 1.4.4 (30 Nov 2026)
 - Engine: Microsoft's DirectX 12 runtime is now used only when its file is there (and Windows' own otherwise),
   so a missing file can no longer stop the game. Windows 11 keeps its own DirectX; Windows 10 gets Microsoft's

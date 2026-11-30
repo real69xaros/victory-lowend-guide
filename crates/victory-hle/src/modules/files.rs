@@ -263,15 +263,27 @@ pub extern "system" fn CreateFileW(
     template: Handle,
 ) -> Handle {
     let p = wide(path);
-    host!("kernel32.dll", "CreateFileW": extern "system" fn(*const u16, u32, u32, *const c_void, u32, u32, Handle) -> Handle)(
-        p.ptr(),
-        access,
-        share,
-        security,
-        disposition,
-        flags,
-        template,
-    )
+    let open = host!("kernel32.dll", "CreateFileW": extern "system" fn(*const u16, u32, u32, *const c_void, u32, u32, Handle) -> Handle);
+    let handle = open(p.ptr(), access, share, security, disposition, flags, template);
+    // A file the title only reads, held open for writing by another program
+    // (a torrent client seeding the game's folder, an antivirus): asked for
+    // again sharing writes and deletes too, as a console's read-only game
+    // files never meet such a program. Without it the title stopped at its
+    // start (felicienradio/cold-project-vi 670b53d).
+    const GENERIC_WRITE: u32 = 0x4000_0000;
+    const WRITES: u32 = GENERIC_WRITE | 0x0001_0000 /* DELETE */ | 0x2 /* FILE_WRITE_DATA */ | 0x4 /* FILE_APPEND_DATA */;
+    const ERROR_SHARING_VIOLATION: i32 = 32;
+    if handle as isize == -1
+        && access & WRITES == 0
+        && share & 6 != 6
+        && std::io::Error::last_os_error().raw_os_error() == Some(ERROR_SHARING_VIOLATION)
+    {
+        let again = open(p.ptr(), access, share | 6, security, disposition, flags, template);
+        if again as isize != -1 {
+            return again;
+        }
+    }
+    handle
 }
 
 pub extern "system" fn CreateFileA(

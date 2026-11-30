@@ -68,6 +68,8 @@ struct Memory {
     faults: (ID3D12Resource, *mut u32, u64),
     /// Copy `n` is `copies[n - 1]`.
     copies: Vec<Arc<Shadow>>,
+    /// The frame each copy was last named in (a root argument or a fault): `named[n - 1]`.
+    named: Vec<u64>,
     /// Per host view heap (by address): the first slot of its run, and how
     /// many copies have their view there.
     heaps: HashMap<usize, (u32, u32)>,
@@ -108,6 +110,7 @@ impl Memory {
             directory: make(u64::from(MEMORY_PAGES) * 2, "directory")?,
             faults: make(u64::from(MEMORY_FAULTS), "faults")?,
             copies: Vec::new(),
+            named: Vec::new(),
             heaps: HashMap::new(),
             frame: u64::MAX,
             refused: Default::default(),
@@ -125,7 +128,11 @@ impl Memory {
         // SAFETY: inside the directory's mapping.
         let entry = unsafe { self.directory.1.add(page as usize * 2) };
         // SAFETY: as above.
-        if unsafe { entry.read() } != 0 {
+        let had = unsafe { entry.read() };
+        if had != 0 {
+            if let Some(f) = self.named.get_mut(had as usize - 1) {
+                *f = self.frame;
+            }
             return;
         }
         let start = page * PAGE;
@@ -153,9 +160,13 @@ impl Memory {
             return;
         }
         let n = match self.copies.iter().position(|c| Arc::ptr_eq(c, &shadow)) {
-            Some(n) => n,
+            Some(n) => {
+                self.named[n] = self.frame;
+                n
+            }
             None if self.copies.len() < COPIES as usize => {
                 self.copies.push(shadow.clone());
+                self.named.push(self.frame);
                 let n = self.copies.len() - 1;
                 // Every page the copy holds whole, not only the one asked
                 // for: a structure is more than 64 KiB.
@@ -298,7 +309,26 @@ pub(crate) fn ready(
     const WRITE: usize = usize::MAX - 0x6e;
     let first_read = list.first_use(READ);
     let first_write = writes && list.first_use(WRITE);
-    for (n, shadow) in m.copies.iter().enumerate() {
+    // `VICTORY_MEMORY_RECENT_FRAMES=N`: only copies named (or faulted) in the last N frames are
+    // brought up to date and declared written, each once per list. Before, every numbered copy
+    // (up to ~760 windows of 4 MiB in the world) was, at each list's first such dispatch.
+    let recent = recent_frames();
+    if recent > 0 {
+        for (n, shadow) in m.copies.iter().enumerate() {
+            if frame.saturating_sub(m.named[n]) > recent {
+                RECENT_SKIPPED.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                continue;
+            }
+            let (start, len) = shadow.span();
+            if list.first_use(usize::MAX - 0x10_0000 - n) {
+                shadow.refresh(list, start, len);
+            }
+            if writes && list.first_use(usize::MAX - 0x20_0000 - n) {
+                shadow.gpu_writes(list, start, len);
+            }
+        }
+    }
+    for (n, shadow) in m.copies.iter().enumerate().filter(|_| recent == 0) {
         let (start, len) = shadow.span();
         if first_read || n >= numbered {
             shadow.refresh(list, start, len);
@@ -338,3 +368,18 @@ pub(crate) fn forget_heap(heap: &HostHeap) {
 pub(crate) fn has_run(key: usize) -> bool {
     MEMORY.lock().unwrap_or_else(|e| e.into_inner()).as_ref().is_some_and(|m| m.heaps.contains_key(&key))
 }
+
+/// `VICTORY_MEMORY_RECENT_FRAMES` (0: off, as before): see [`ready`].
+fn recent_frames() -> u64 {
+    static N: std::sync::OnceLock<u64> = std::sync::OnceLock::new();
+    *N.get_or_init(|| {
+        let n = std::env::var("VICTORY_MEMORY_RECENT_FRAMES").ok().and_then(|v| v.trim().parse().ok()).unwrap_or(0);
+        if n > 0 {
+            tracing::info!(frames = n, "title memory by address: only copies named in the last frames are refreshed (VICTORY_MEMORY_RECENT_FRAMES)");
+        }
+        n
+    })
+}
+
+/// Copies passed over by [`recent_frames`] (a count of copy-dispatches, for the log).
+pub(crate) static RECENT_SKIPPED: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);

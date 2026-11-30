@@ -572,8 +572,67 @@ static PHYSICAL: LazyLock<Mutex<Physical>> = LazyLock::new(|| {
     })
 });
 
-fn physical() -> MutexGuard<'static, Physical> {
-    PHYSICAL.lock().unwrap_or_else(|e| e.into_inner())
+/// Whether [`PHYSICAL`] is had in the order it was asked for
+/// (`VICTORY_MAP_FAIR=0`: whoever comes first when it is let go, as before).
+///
+/// The title's streaming thread maps page after page (a scatter of
+/// hundreds, a call each), each a few hundred microseconds of system calls
+/// under the lock in the world. Its job threads map a few pages now and then
+/// and waited for it: a thread that let go of the lock takes it again
+/// before a waiting one wakes, so a job thread waited for most of a scatter.
+/// After AntoninMichelq/VIctory-forkAMD 4d6eead: longest wait 44-220 ms ->
+/// 12-32 ms, the beach cutscene's dip 22.8 / 8.9 fps (average / worst 5 s)
+/// -> ~30 / 18, the whole run's average unchanged.
+fn map_fair() -> bool {
+    static ON: LazyLock<bool> = LazyLock::new(|| std::env::var_os("VICTORY_MAP_FAIR").is_none_or(|v| v != "0"));
+    *ON
+}
+
+/// Turns for [`PHYSICAL`] ([`map_fair`]): the next to give, the one served.
+static TURNS: (Mutex<(u64, u64)>, std::sync::Condvar) = (Mutex::new((0, 0)), std::sync::Condvar::new());
+
+/// [`PHYSICAL`] held, and with [`map_fair`] the turn that let it be taken.
+struct PhysicalGuard {
+    guard: std::mem::ManuallyDrop<MutexGuard<'static, Physical>>,
+    turn: bool,
+}
+
+impl std::ops::Deref for PhysicalGuard {
+    type Target = Physical;
+    fn deref(&self) -> &Physical {
+        &self.guard
+    }
+}
+
+impl std::ops::DerefMut for PhysicalGuard {
+    fn deref_mut(&mut self) -> &mut Physical {
+        &mut self.guard
+    }
+}
+
+impl Drop for PhysicalGuard {
+    fn drop(&mut self) {
+        // SAFETY: dropped once, here, before the next turn is given.
+        unsafe { std::mem::ManuallyDrop::drop(&mut self.guard) };
+        if self.turn {
+            TURNS.0.lock().unwrap_or_else(|e| e.into_inner()).1 += 1;
+            TURNS.1.notify_all();
+        }
+    }
+}
+
+fn physical() -> PhysicalGuard {
+    let turn = map_fair();
+    if turn {
+        let mut turns = TURNS.0.lock().unwrap_or_else(|e| e.into_inner());
+        let mine = turns.0;
+        turns.0 += 1;
+        while turns.1 != mine {
+            turns = TURNS.1.wait(turns).unwrap_or_else(|e| e.into_inner());
+        }
+    }
+    let guard = std::mem::ManuallyDrop::new(PHYSICAL.lock().unwrap_or_else(|e| e.into_inner()));
+    PhysicalGuard { guard, turn }
 }
 
 /// `count` is in and out (pages wanted, pages given); all or nothing here.

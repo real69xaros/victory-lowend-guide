@@ -480,7 +480,11 @@ function Update-BuildLog {
     }
     $script:build = $null; $ui.UpdateEngine.IsEnabled = $true; $ui.BuildOnly.IsEnabled = $true; Update-PathProblems; Update-UpdateTexts
     Set-Status $(if ($ok) { 'Engine updated.' } else { 'The engine build failed; the installed engine was not changed.' })
-    if ($ok) { Start-UpdateCheck -Quiet }
+    if ($ok) {
+      Start-UpdateCheck -Quiet
+      # A new engine keeps its shaders under a new key: the cache is filled again before the first play.
+      Show-Banner 'Engine updated. Pre-build shaders now (5-15 min) so your first play does not stutter or show black textures.' 'Pre-build shaders' { Start-PrebuildShaders }
+    }
   }
 }
 

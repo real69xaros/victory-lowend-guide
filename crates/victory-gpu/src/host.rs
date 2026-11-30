@@ -4496,6 +4496,58 @@ fn given_to_shaders<'a>(
     given
 }
 
+/// `VICTORY_ALIAS_STALE=1` (off unless set): whether `runs` refresh title memory whose physical
+/// pages a flight in the air writes through another address. The title shows one 64 KiB page at
+/// several addresses (its pools, and the buffers handed out of them); host copies are found by
+/// address, so what a flight's shaders write through one copy reaches the other only when the
+/// flight has landed and the other is refreshed: with submissions sent ahead, a frame late (the
+/// skinned vertices of clothes and hair drawn from the frame before). True settles the flights
+/// first (the cost: the wait, ~9-17 ms a frame where it happens). After Steenax6/VIctory-NVID
+/// aaefe386, whose fix keys host copies by physical page; this is the wait alone.
+fn alias_stale(runs: &[&HostList]) -> bool {
+    static ON: OnceLock<bool> = OnceLock::new();
+    if !*ON.get_or_init(|| std::env::var_os("VICTORY_ALIAS_STALE").is_some_and(|v| v == "1")) {
+        return false;
+    }
+    let written = line().written.clone();
+    if written.is_empty() {
+        return false;
+    }
+    const PAGE: usize = 64 << 10;
+    let mut refreshed: Vec<(usize, usize)> = Vec::new();
+    for list in runs {
+        for step in &list.deferred().copies {
+            if let Step::Refresh(_, address, len) = step {
+                refreshed.push((*address, *address + *len));
+            }
+        }
+    }
+    let mut joined = Vec::new();
+    join_ranges(&mut joined, refreshed);
+    for (lo, hi) in joined {
+        if !crate::inplace::touches_aliased_page(std::iter::once((lo, hi))) {
+            continue;
+        }
+        let mut page = lo & !(PAGE - 1);
+        while page < hi {
+            // This copy's own range written by a flight is the per-copy check's (`writes_pending`).
+            if !touches(&written, page.max(lo), (page + PAGE).min(hi)) {
+                for other in crate::inplace::pages_of(page) {
+                    if other != page && touches(&written, other, other + PAGE) {
+                        ALIAS_SETTLES.fetch_add(1, Ordering::Relaxed);
+                        return true;
+                    }
+                }
+            }
+            page += PAGE;
+        }
+    }
+    false
+}
+
+/// Settles [`alias_stale`] asked for (for the log).
+pub(crate) static ALIAS_SETTLES: AtomicU64 = AtomicU64::new(0);
+
 /// With flights in the air, after the submission's write-watch asking:
 /// whether `runs` refresh a range of a host copy that a flight's shaders
 /// may write and that the title wrote since it was last copied. The
@@ -7374,53 +7426,85 @@ impl Host {
         let was_working = working(true);
         submitting(1, runs.len());
         self.video_memory_look();
-        // Flights in the air ([`late`]): a submission that is waited for
-        // settles them first, one sent ahead only if preparing it reads
-        // what they write.
-        if !late {
-            self.settle(&mut submitted, WHY_SYNC);
-        } else if let Some(why) = late_blocked(runs) {
-            if relay_exact() && why == WHY_READ {
-                // Only until the flights that may write what is read have
-                // landed: their copy-back's end, not the card's other work.
-                relay_wait(why, |line| blocked_by(&line.written, runs, false).is_none());
-            } else {
-                self.settle(&mut submitted, why);
+        // With `VICTORY_ASK_FIRST`: what the submission refreshes, per copy, asked about on a
+        // helper thread from here (`crate::watch::first`), beside the steps below.
+        let refreshed_spans = || {
+            let mut spans: std::collections::HashMap<usize, (usize, usize)> = std::collections::HashMap::new();
+            for list in runs {
+                for step in &list.deferred().copies {
+                    if let Step::Refresh(shadow, address, len) = step
+                        && !shadow.unwatched()
+                    {
+                        let span = spans
+                            .entry(std::sync::Arc::as_ptr(shadow) as usize)
+                            .or_insert((*address, *address + *len));
+                        *span = (span.0.min(*address), span.1.max(*address + *len));
+                    }
+                }
             }
-        }
-        // Descriptors the title copied into placed heaps directly, before
-        // command lists that index those slots are submitted. With
-        // `VICTORY_SYNC_BESIDE` on a thread of its own while this one
-        // prepares, from after the sweep to before the lists go to the card
-        // (`crate::descriptor::sync_beside`).
-        let beside = crate::descriptor::sync_beside();
-        if !beside {
-            crate::descriptor::sync_heaps();
-        }
-        let behind = late && flying();
-        // Before this submission counts as started: what the sweep lets go
-        // of is named by no list, and nothing runs now (behind flights the
-        // sweep waits for a submission that finds none in the air: there is
-        // one at every present).
-        static SWEPT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
-        if !behind {
-            sweep();
-            SWEPT.store(now_ms(), Ordering::Relaxed);
-        } else if late_free_present() && now_ms() > SWEPT.load(Ordering::Relaxed) + 1500 {
-            // With the present sent ahead nothing else brings a moment
-            // with nothing in the air: one is made for the sweep.
-            self.settle(&mut submitted, WHY_SYNC);
-            sweep();
-            SWEPT.store(now_ms(), Ordering::Relaxed);
-        }
-        let behind = late && flying();
-        // The slots that waited for a texture's host copy, before the
-        // lists that may read them run (with the pass, beside, after it).
-        if beside {
-            crate::descriptor::sync_begin();
-        } else {
-            crate::descriptor::make_waiting();
-        }
+            spans.into_values().collect::<Vec<(usize, usize)>>()
+        };
+        let early_ranges = crate::watch::first().then(&refreshed_spans);
+        // Whether a settle (or a wait for the relay) ran while the asking was begun beside: the
+        // copy-back wrote title memory, so it is asked again where it was made before.
+        let mut settled_early = false;
+        let (beside, behind) = std::thread::scope(|scope| {
+            let asker = early_ranges.as_ref().map(|r| scope.spawn(move || crate::watch::ask_once(r)));
+            // Flights in the air ([`late`]): a submission that is waited for
+            // settles them first, one sent ahead only if preparing it reads
+            // what they write.
+            if !late {
+                self.settle(&mut submitted, WHY_SYNC);
+                settled_early = true;
+            } else if let Some(why) = late_blocked(runs) {
+                settled_early = true;
+                if relay_exact() && why == WHY_READ {
+                    // Only until the flights that may write what is read have
+                    // landed: their copy-back's end, not the card's other work.
+                    relay_wait(why, |line| blocked_by(&line.written, runs, false).is_none());
+                } else {
+                    self.settle(&mut submitted, why);
+                }
+            }
+            // Descriptors the title copied into placed heaps directly, before
+            // command lists that index those slots are submitted. With
+            // `VICTORY_SYNC_BESIDE` on a thread of its own while this one
+            // prepares, from after the sweep to before the lists go to the card
+            // (`crate::descriptor::sync_beside`).
+            let beside = crate::descriptor::sync_beside();
+            if !beside {
+                crate::descriptor::sync_heaps();
+            }
+            let behind = late && flying();
+            // Before this submission counts as started: what the sweep lets go
+            // of is named by no list, and nothing runs now (behind flights the
+            // sweep waits for a submission that finds none in the air: there is
+            // one at every present).
+            static SWEPT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+            if !behind {
+                sweep();
+                SWEPT.store(now_ms(), Ordering::Relaxed);
+            } else if late_free_present() && now_ms() > SWEPT.load(Ordering::Relaxed) + 1500 {
+                // With the present sent ahead nothing else brings a moment
+                // with nothing in the air: one is made for the sweep.
+                self.settle(&mut submitted, WHY_SYNC);
+                settled_early = true;
+                sweep();
+                SWEPT.store(now_ms(), Ordering::Relaxed);
+            }
+            let behind = late && flying();
+            // The slots that waited for a texture's host copy, before the
+            // lists that may read them run (with the pass, beside, after it).
+            if beside {
+                crate::descriptor::sync_begin();
+            } else {
+                crate::descriptor::make_waiting();
+            }
+            if let Some(asker) = asker {
+                let _ = asker.join();
+            }
+            (beside, behind)
+        });
         let this_submission = STARTED.fetch_add(1, Ordering::AcqRel) + 1;
         // The ranges shaders write are counted for it (with the relay).
         crate::shadow::preparing(this_submission);
@@ -7443,32 +7527,33 @@ impl Host {
         // One write-watch asking for everything the submission refreshes
         // (`VICTORY_ASK_ONCE`): per copy, the span of its refreshed ranges.
         if crate::watch::once() {
-            let mut spans: std::collections::HashMap<usize, (usize, usize)> = std::collections::HashMap::new();
-            for list in runs {
-                for step in &list.deferred().copies {
-                    if let Step::Refresh(shadow, address, len) = step
-                        && !shadow.unwatched()
-                    {
-                        let span = spans
-                            .entry(std::sync::Arc::as_ptr(shadow) as usize)
-                            .or_insert((*address, *address + *len));
-                        *span = (span.0.min(*address), span.1.max(*address + *len));
+            let ranges: Vec<(usize, usize)> = match early_ranges {
+                // Asked beside already: again only if a settle ran meanwhile.
+                Some(ranges) => {
+                    crate::watch::ASKED_FIRST[0].fetch_add(1, Ordering::Relaxed);
+                    if settled_early {
+                        crate::watch::ASKED_FIRST[1].fetch_add(1, Ordering::Relaxed);
+                        crate::watch::ask_once(&ranges);
                     }
+                    ranges
                 }
-            }
-            let ranges: Vec<(usize, usize)> = spans.into_values().collect();
-            crate::watch::ask_once(&ranges);
+                None => {
+                    let ranges = refreshed_spans();
+                    crate::watch::ask_once(&ranges);
+                    ranges
+                }
+            };
             // Behind flights: the title wrote memory that a flight's shaders
             // may write too, and this submission refreshes it. The flights
             // are settled, and the asking made again: the copy-back wrote
             // title memory, which other copies of it must see.
-            if behind && stale_under_flights(runs) {
+            if behind && (stale_under_flights(runs) || alias_stale(runs)) {
                 let settling = std::time::Instant::now();
                 self.settle(&mut submitted, WHY_STALE);
                 settled += settling.elapsed();
                 crate::watch::ask_once(&ranges);
             }
-        } else if behind && stale_under_flights(runs) {
+        } else if behind && (stale_under_flights(runs) || alias_stale(runs)) {
             let settling = std::time::Instant::now();
             self.settle(&mut submitted, WHY_STALE);
             settled += settling.elapsed();

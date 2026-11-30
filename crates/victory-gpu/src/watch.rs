@@ -244,6 +244,24 @@ pub(crate) fn once() -> bool {
     *ON.get_or_init(|| std::env::var_os("VICTORY_ASK_ONCE").is_none_or(|v| v != "0"))
 }
 
+/// `VICTORY_ASK_FIRST=1` (with [`once`]): the submission's one asking is begun on a helper thread
+/// as soon as the submission has its lock, beside the settles, the view-heap pass, the sweep and
+/// the waiting slots, and waited for where it was made before; made again there if a settle ran
+/// meanwhile (a copy-back writes title memory). After foxhound 1af17abf (1mosce edbf86e8).
+pub(crate) fn first() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| {
+        let on = once() && std::env::var_os("VICTORY_ASK_FIRST").is_some_and(|v| v == "1");
+        if on {
+            tracing::info!("the submission's write-watch asking begins beside its first steps (VICTORY_ASK_FIRST=1)");
+        }
+        on
+    })
+}
+
+/// With [`first`]: askings begun beside and made again after a settle, for the log.
+pub(crate) static ASKED_FIRST: [std::sync::atomic::AtomicU64; 2] = [const { std::sync::atomic::AtomicU64::new(0) }; 2];
+
 /// With [`once`]: asks about `ranges` (everything a submission's lists
 /// refresh) as [`ask_ahead`] does, and lets that asking stand until
 /// [`ask_once_end`].
