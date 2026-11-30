@@ -1,4 +1,4 @@
-use std::path::Path;
+﻿use std::path::Path;
 
 use anyhow::{Context, Result};
 
@@ -227,7 +227,7 @@ fn patch(base: usize, size: usize) {
     };
     let bytes = |h: &str| -> Option<Vec<u8>> {
         let h = h.trim();
-        (h.len() % 2 == 0)
+        h.len().is_multiple_of(2)
             .then(|| (0..h.len()).step_by(2).map(|i| u8::from_str_radix(&h[i..i + 2], 16).ok()).collect())
             .flatten()
     };

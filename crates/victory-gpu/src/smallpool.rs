@@ -198,7 +198,7 @@ pub(crate) fn place(
         }
     };
     let would = info.SizeInBytes.next_multiple_of(65536).max(65536);
-    let tracker = Tracker::new(index, first, n, would);
+    let tracker = Tracker::make(index, first, n, would);
     // SAFETY: a live texture; the tracker is a valid IUnknown the texture keeps until destroyed.
     if unsafe { texture.SetPrivateDataInterface(&TRACKER_GUID, &tracker) }.is_err() {
         // Without the tracker its pages would never come back: keep them out of the pool.
@@ -250,7 +250,7 @@ struct TrackerObject {
 struct Tracker;
 
 impl Tracker {
-    fn new(heap: usize, first: u32, pages: u32, would: u64) -> IUnknown {
+    fn make(heap: usize, first: u32, pages: u32, would: u64) -> IUnknown {
         let object = Box::new(TrackerObject { vtbl: &TRACKER_VTBL, refs: AtomicU32::new(1), heap, first, pages, would });
         // SAFETY: a valid COM object with one reference, handed over.
         unsafe { IUnknown::from_raw(Box::into_raw(object).cast()) }
@@ -287,7 +287,7 @@ unsafe extern "system" fn tracker_release(this: *mut c_void) -> u32 {
     // SAFETY: our object.
     let left = unsafe { &*this.cast::<TrackerObject>() }.refs.fetch_sub(1, Ordering::AcqRel) - 1;
     if left == 0 {
-        // SAFETY: the last reference: the box made in `Tracker::new`.
+        // SAFETY: the last reference: the box made in `Tracker::make`.
         let object = unsafe { Box::from_raw(this.cast::<TrackerObject>()) };
         let started = crate::host::submissions_started();
         pool().pending.push((object.heap, object.first, object.pages, started));

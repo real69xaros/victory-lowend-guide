@@ -5477,6 +5477,33 @@ pub(crate) fn depth_bounds(list: &HostList, min: f32, max: f32) {
     }
 }
 
+/// Where the marked heap pass's time goes, summed over 256 passes (ns):
+/// [0] slots tables read lately, [2] spans, [3] refreshes, [4] copies and [5] bytes refreshed, [6] plan,
+/// [7] the slot loop, [8] slots listed under table entries. (30 Nov, timed per
+/// slot once: of a ~60 ms loop, views made ~31 ms, host copies found ~7.)
+static SPLIT: [AtomicU64; 9] = [const { AtomicU64::new(0) }; 9];
+
+/// `VICTORY_HEAP_PASS_SKIP_TABLED=1`: the marked heap pass leaves slots draws
+/// read through tables lately to those draws (off unless set).
+fn skip_tabled() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| std::env::var_os("VICTORY_HEAP_PASS_SKIP_TABLED").is_some_and(|v| v == "1"))
+}
+
+/// `VICTORY_HEAP_PASS_EVERY` (1 to 8, 1 unless set): the pass over the heap's
+/// buffer views runs in every Nth frame ([`State::heap_buffers`]).
+fn heap_pass_every() -> u64 {
+    static N: std::sync::OnceLock<u64> = std::sync::OnceLock::new();
+    *N.get_or_init(|| std::env::var("VICTORY_HEAP_PASS_EVERY").ok().and_then(|v| v.trim().parse().ok()).unwrap_or(1).clamp(1, 8))
+}
+
+/// `VICTORY_HEAP_PASS_THREADS` (1 to 8, 1 unless set): threads that make the
+/// views of the heap buffer pass ([`State::heap_buffers_marked`]).
+fn heap_pass_threads() -> usize {
+    static N: std::sync::OnceLock<usize> = std::sync::OnceLock::new();
+    *N.get_or_init(|| std::env::var("VICTORY_HEAP_PASS_THREADS").ok().and_then(|v| v.trim().parse().ok()).unwrap_or(1).clamp(1, 8))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -5558,31 +5585,4 @@ mod tests {
         // No thread along an axis: nothing runs.
         assert_eq!(dispatch_dimensions([0, 1, 1], [64, 1, 1], 0x20), None);
     }
-}
-
-/// Where the marked heap pass's time goes, summed over 256 passes (ns):
-/// [0] slots tables read lately, [2] spans, [3] refreshes, [4] copies and [5] bytes refreshed, [6] plan,
-/// [7] the slot loop, [8] slots listed under table entries. (30 Nov, timed per
-/// slot once: of a ~60 ms loop, views made ~31 ms, host copies found ~7.)
-static SPLIT: [AtomicU64; 9] = [const { AtomicU64::new(0) }; 9];
-
-/// `VICTORY_HEAP_PASS_SKIP_TABLED=1`: the marked heap pass leaves slots draws
-/// read through tables lately to those draws (off unless set).
-fn skip_tabled() -> bool {
-    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    *ON.get_or_init(|| std::env::var_os("VICTORY_HEAP_PASS_SKIP_TABLED").is_some_and(|v| v == "1"))
-}
-
-/// `VICTORY_HEAP_PASS_EVERY` (1 to 8, 1 unless set): the pass over the heap's
-/// buffer views runs in every Nth frame ([`State::heap_buffers`]).
-fn heap_pass_every() -> u64 {
-    static N: std::sync::OnceLock<u64> = std::sync::OnceLock::new();
-    *N.get_or_init(|| std::env::var("VICTORY_HEAP_PASS_EVERY").ok().and_then(|v| v.trim().parse().ok()).unwrap_or(1).clamp(1, 8))
-}
-
-/// `VICTORY_HEAP_PASS_THREADS` (1 to 8, 1 unless set): threads that make the
-/// views of the heap buffer pass ([`State::heap_buffers_marked`]).
-fn heap_pass_threads() -> usize {
-    static N: std::sync::OnceLock<usize> = std::sync::OnceLock::new();
-    *N.get_or_init(|| std::env::var("VICTORY_HEAP_PASS_THREADS").ok().and_then(|v| v.trim().parse().ok()).unwrap_or(1).clamp(1, 8))
 }

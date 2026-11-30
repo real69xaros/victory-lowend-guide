@@ -1229,8 +1229,8 @@ pub(crate) fn target_census() {
         "render targets, depth and unordered-access textures with host copies: their bytes on the card, and the title memory they lie in (overlaps once)"
     );
     static LISTED: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
-    if n >= 600 && LISTED.fetch_add(1, std::sync::atomic::Ordering::Relaxed) % 12 == 0 {
-        largest.sort_unstable_by(|a, b| b.0.cmp(&a.0));
+    if n >= 600 && LISTED.fetch_add(1, std::sync::atomic::Ordering::Relaxed).is_multiple_of(12) {
+        largest.sort_unstable_by_key(|b| std::cmp::Reverse(b.0));
         for (b, what) in largest.iter().take(16) {
             tracing::info!("  largest target: {} MB {what}", b >> 20);
         }
@@ -1391,7 +1391,7 @@ pub(crate) fn drop_levels(desc: &ResourceDesc) -> u32 {
     }
     let n = n.min(u32::from(desc.mip_levels).saturating_sub(1));
     let (w, h) = (desc.width, u64::from(desc.height));
-    let whole = |side: u64| side % (4 << n) == 0;
+    let whole = |side: u64| side.is_multiple_of(4 << n);
     if n == 0 || w.min(h) < 512 || !whole(w) || !whole(h) {
         return 0;
     }
@@ -2928,7 +2928,7 @@ pub(crate) fn placed_bytes(desc: &[u32; 14]) -> Option<u64> {
 /// The resource [`texture_at`] made for a texture placed at `address` with
 /// the description `desc`, if it has made one: never made here (for the
 /// frame listing, which must not count as a use).
-#[cfg(all(windows, feature = "diagnostics"))]
+#[cfg(windows)]
 pub(crate) fn texture_at_made(address: u64, desc: &[u32; 14]) -> Option<This> {
     let mut key = *desc;
     key[1] = 0;

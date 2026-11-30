@@ -1999,6 +1999,7 @@ impl HostHeap {
     }
 
     /// The record host slot `index` was made from (0: null), under its stripe's lock alone.
+    #[cfg_attr(not(feature = "diagnostics"), allow(dead_code))]
     fn made_key(&self, index: u32) -> Option<u64> {
         let (made, at) = self.made_of(index);
         made.get(at).copied()

@@ -2421,6 +2421,7 @@ fn list_upload_profile() -> bool {
     *ON.get_or_init(|| std::env::var_os("VICTORY_LIST_UPLOAD_PROFILE").is_some_and(|v| v == "1"))
 }
 
+#[cfg_attr(not(feature = "diagnostics"), allow(dead_code))]
 fn log_list_uploads() {
     if !list_upload_profile() {
         return;
@@ -11140,6 +11141,7 @@ impl Host {
     /// `VICTORY_VI_FRAMEGEN=1`: the frame in `back` (COPY_DEST before and after) kept, and the
     /// first frame between the last and it drawn over `back`; the real one is shown later by the
     /// pacer ([`crate::framegen`]). False when no frame was made (off, the first frame, a read-back).
+    #[allow(clippy::too_many_arguments)]
     fn framegen_record(
         &self,
         framegen: &mut Option<crate::framegen::FrameGen>,
