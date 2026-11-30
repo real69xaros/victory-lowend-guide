@@ -2,6 +2,9 @@
 
 Newest first. The launcher shows the entries newer than your version when an update is out.
 
+## 1.3.1 (30 Nov 2026)
+- About 3% more fps while walking: adjacent copies of game memory are joined into one (presets and -Fast).
+
 ## 1.3.0 (30 Nov 2026)
 - Black and red faces in cutscenes fixed: the presets let a character's skin bake upload 512 MB of its own
   textures first (it was 64; in the diner cutscene faces were baked from missing textures).

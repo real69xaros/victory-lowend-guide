@@ -59,6 +59,7 @@ function Get-GameEnvironment($cfg) {
     VICTORY_VIEW_KNOWN = '1'; VICTORY_DIRTY_4K = '1'; VICTORY_UNWATCHED_FRAMES = '2'
     VICTORY_TEXTURE_ROOM_PERCENT = '94'; VICTORY_TEXTURE_CATCHUP = '1'; VICTORY_TEXTURE_STAGE_MS = '180'
     VICTORY_HEAP_PASS_MARKED = '1'
+    VICTORY_JOIN_COPIES = '1'   # adjacent title-memory copies joined: ~3% more frames walking (TRICKS 132)
   }
   # Ray-traced and volumetric passes left out (their hash list lives in the source tree).
   $rt = if ($cfg.paths.source) { Join-Path $cfg.paths.source 'scripts\rt_off_hashes.txt' } else { '' }
@@ -132,6 +133,7 @@ $script:SwitchCatalog = @(
   @{ n = 'VICTORY_LATE_WAIT_LISTS'; d = 'Lists in the air before a settle (256). 512/1024 gave more stutters.' }
   @{ n = 'VICTORY_SCRATCH_SPARE_MB'; d = 'Upload scratch kept spare (128). Higher changed nothing.' }
   @{ n = 'VICTORY_FPS_COUNTER'; d = 'The stats box in the top left: unset = full, fps = the frame rate alone, 0 = none. F1 in the game cycles it.' }
+  @{ n = 'VICTORY_JOIN_COPIES'; d = 'Adjacent title-memory copies made as one: about 3% more frames while walking.' }
   @{ n = 'VICTORY_LOG'; d = 'Log detail: error, warn, info, debug.' }
 )
 

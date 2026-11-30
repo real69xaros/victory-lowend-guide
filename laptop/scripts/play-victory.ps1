@@ -124,6 +124,8 @@ if ($Fast) {
     $s.VICTORY_HEAP_PASS_THREADS = '4'
     # skin bakes upload 512 MB of their own textures first: black and red faces in cutscenes gone (64 left them)
     $s.VICTORY_BAKE_SOURCES_MB = '512'
+    # adjacent title-memory copies joined: ~3% more frames walking
+    $s.VICTORY_JOIN_COPIES = '1'
     # frame generation stays opt-in (-FrameGen): at about 7 real fps the frames between show their guesses
     # and input feels later (player, 29 Nov)
     if (!$PSBoundParameters.ContainsKey('Sharpen')) { $Sharpen = 0.5 }
