@@ -2,6 +2,11 @@
 
 Newest first. The launcher shows the entries newer than your version when an update is out.
 
+## 1.3.3 (30 Nov 2026)
+- Pre-build shaders: one button (Play page and Updates page) translates every shader of the game into the
+  shader cache with your saved settings, in a window of its own (30-60 minutes, once). The first sessions
+  then no longer stall or show black textures while shaders are translated.
+
 ## 1.3.2 (30 Nov 2026)
 - Wording: the launcher and docs describe VIctory as a compatibility layer for Xbox Series games in general.
 

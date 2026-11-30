@@ -375,6 +375,20 @@ function Start-SetupPC {
 }
 $ui.SetupPC.Add_Click({ Start-SetupPC })
 $ui.SetupPCPlay.Add_Click({ Start-SetupPC })
+# Pre-build shaders: a visible window that translates every shader into the cache with the saved settings.
+function Start-PrebuildShaders {
+  if ($script:session) { Show-Message 'Close the game first.'; return }
+  if ($script:prebuild -and -not $script:prebuild.HasExited) { Show-Message 'The shader pre-build is already running in its own window.'; return }
+  if (-not $cfg.paths.engine -or -not (Test-Path -LiteralPath $cfg.paths.engine)) { Show-Message 'No engine yet: press Set up my PC first.'; return }
+  if (-not (Ask "Pre-build the shader cache now?`n`nTranslates every shader of the game into the cache with your saved settings, so the game does not stall on them while you play. Needed once (and after an engine update that changes the shader translator). About 30-60 minutes with the CPU busy; it runs in a window of its own and you can stop it any time.")) { return }
+  Save-Config $cfg
+  $script:prebuild = Start-Process -FilePath 'powershell.exe' -PassThru -ArgumentList @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File',
+    ('"{0}"' -f (Join-Path $PSScriptRoot 'lib\Prebuild-Shaders.ps1')))
+  Write-LauncherLog 'Shader pre-build started.'
+  Set-Status 'Pre-building shaders in their own window ...'
+}
+$ui.PrebuildShaders.Add_Click({ Start-PrebuildShaders })
+$ui.PrebuildShadersPlay.Add_Click({ Start-PrebuildShaders })
 $ui.GetSource.Add_Click({
   if ($script:build) { return }
   try {

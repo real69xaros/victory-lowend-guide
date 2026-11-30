@@ -166,6 +166,7 @@
                 <TextBlock x:Name="PlayStatus" Style="{StaticResource Hint}" Margin="0,12,0,0" Text="Ready."/>
                 <TextBlock x:Name="PathProblems" Foreground="{StaticResource Bad}" TextWrapping="Wrap" FontSize="12"/>
                 <Button x:Name="SetupPCPlay" Content="Set up my PC (builds the engine)" Margin="0,10,0,0" Visibility="Collapsed"/>
+                <Button x:Name="PrebuildShadersPlay" Content="Pre-build shaders (once, 30-60 min)" Margin="0,10,0,0" ToolTip="Translates every shader into the cache before you play, so the first sessions do not stall"/>
               </StackPanel>
             </Border>
             <Border Style="{StaticResource Card}">
@@ -367,6 +368,7 @@
           <WrapPanel>
             <Button x:Name="CheckUpdates" Content="Check now"/>
             <Button x:Name="SetupPC" Style="{StaticResource Primary}" Content="Set up my PC"/>
+            <Button x:Name="PrebuildShaders" Content="Pre-build shaders"/>
             <Button x:Name="GetSource" Content="Get source (git clone)"/>
             <Button x:Name="UpdateEngine" Style="{StaticResource Primary}" Content="Update and build engine"/>
             <Button x:Name="BuildOnly" Content="Build without pulling"/>

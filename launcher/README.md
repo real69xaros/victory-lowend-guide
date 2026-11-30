@@ -31,7 +31,10 @@ Downloaded the repository as a zip instead? Double-click **`Install.cmd`** in th
    Studio C++ build tools through Windows' installer if they are missing (Windows asks for approval once),
    gets the source and builds the engine, in a window of its own: about 10 GB and 20-40 minutes. Nothing
    prebuilt is downloaded; the engine is compiled on your PC.
-3. **Play** page: keep the **Fast** preset and press **PLAY**.
+3. **Play** page: press **Pre-build shaders** once (30-60 minutes, in a window of its own). It translates every
+   shader into the cache first, so your first sessions do not stall. Needed again only after an engine update
+   that changes the shader translator.
+4. **Play** page: keep the **Fast** preset and press **PLAY**.
 
 **Nothing to install.** It is Windows PowerShell 5.1 and WPF, which every Windows 10/11 PC has. It is all
 readable source: no executable is shipped or downloaded, ever.
