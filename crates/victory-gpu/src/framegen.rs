@@ -44,6 +44,22 @@ pub(crate) fn times() -> u32 {
     })
 }
 
+/// `VICTORY_VI_FRAMEGEN_MODE=predict`: frames predicted past the newest one instead of drawn between
+/// the last two. The title's frame is shown the moment it is presented (nothing is held back, so no
+/// input lag is added); the pacer then shows frames that carry the newest frame further along the
+/// motion found between the last two, at 1/n, 2/n... of a frame interval. Where something new
+/// appears or a motion is guessed wrong, the prediction shows it until the next real frame.
+pub(crate) fn predict() -> bool {
+    static ON: OnceLock<bool> = OnceLock::new();
+    *ON.get_or_init(|| {
+        let on = std::env::var("VICTORY_VI_FRAMEGEN_MODE").is_ok_and(|v| v.trim().eq_ignore_ascii_case("predict"));
+        if on {
+            tracing::info!("frame generation predicts past the newest frame (VICTORY_VI_FRAMEGEN_MODE=predict): no frame is held back");
+        }
+        on
+    })
+}
+
 /// `VICTORY_VI_FRAMEGEN=1`.
 pub(crate) fn on() -> bool {
     static ON: OnceLock<bool> = OnceLock::new();
@@ -126,6 +142,11 @@ float4 halfway(V v) : SV_Target {
     uint w, h;
     newer.GetDimensions(w, h);
     float2 f = moved.SampleLevel(lin, v.uv, 0) / float2(w, h);
+    // Past the newer frame (predict mode, t > 1): the newer frame carried further along the motion,
+    // a point at p moving by -motion a frame: drawn from where it is now, p + motion * (t - 1).
+    if (t > 1) {
+        return float4(newer.SampleLevel(lin, v.uv + f * (t - 1), 0).rgb, 1);
+    }
     float3 a = older.SampleLevel(lin, v.uv + f * t, 0).rgb;
     float3 b = newer.SampleLevel(lin, v.uv - f * (1 - t), 0).rgb;
     float3 n = t < 0.5 ? older.SampleLevel(lin, v.uv, 0).rgb : newer.SampleLevel(lin, v.uv, 0).rgb;
@@ -345,6 +366,22 @@ impl FrameGen {
             list.SetComputeRootDescriptorTable(0, table(0));
             let blocks = (self.size.0.div_ceil(8), self.size.1.div_ceil(8));
             list.Dispatch(blocks.0.div_ceil(8), blocks.1.div_ceil(8), 1);
+            if predict() {
+                // The real frame stays in `back` and is shown now; the pacer draws the predicted
+                // ones from the motion just found.
+                list.ResourceBarrier(&[
+                    D3D12_RESOURCE_BARRIER {
+                        Type: D3D12_RESOURCE_BARRIER_TYPE_UAV,
+                        Flags: D3D12_RESOURCE_BARRIER_FLAG_NONE,
+                        Anonymous: D3D12_RESOURCE_BARRIER_0 {
+                            // All unordered-access writes (no resource named: nothing to release).
+                            UAV: std::mem::ManuallyDrop::new(D3D12_RESOURCE_UAV_BARRIER { pResource: std::mem::ManuallyDrop::new(None) }),
+                        },
+                    },
+                    transition(back, D3D12_RESOURCE_STATE_COPY_SOURCE, D3D12_RESOURCE_STATE_COPY_DEST),
+                ]);
+                return Ok(true);
+            }
             list.ResourceBarrier(&[
                 transition(&self.motion, D3D12_RESOURCE_STATE_UNORDERED_ACCESS, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE),
                 transition(back, D3D12_RESOURCE_STATE_COPY_SOURCE, D3D12_RESOURCE_STATE_RENDER_TARGET),

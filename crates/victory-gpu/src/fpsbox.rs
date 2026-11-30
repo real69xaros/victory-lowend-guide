@@ -120,6 +120,19 @@ pub(crate) fn set(fps: f64) {
     }
 }
 
+/// With frame generation: the frames shown a second (the title's and the generated ones), in
+/// tenths; `u32::MAX` without it.
+static SHOWN_TENTHS: AtomicU32 = AtomicU32::new(u32::MAX);
+
+/// The frames shown a second with frame generation, or `None` without it.
+pub(crate) fn set_shown(fps: Option<f64>) {
+    let v = match fps {
+        Some(f) if f.is_finite() && f >= 0.0 => (f * 10.0).round().min(99_999.0) as u32,
+        _ => u32::MAX,
+    };
+    SHOWN_TENTHS.store(v, Ordering::Relaxed);
+}
+
 /// A glyph's seven rows, five dots each (bit 4 is the left one).
 fn glyph(c: char) -> [u8; 7] {
     match c {
@@ -178,7 +191,13 @@ const RATE_COLUMNS: usize = 10;
 fn lines(tenths: u32, stats: Option<crate::stats::Stats>, card: Option<(u64, u64)>) -> Vec<String> {
     let gb = |mb: f64| mb / 1024.0;
     let mut out = Vec::with_capacity(6);
-    out.push(if tenths > 0 { format!("{}  {:.0} MS", text(tenths), 10_000.0 / f64::from(tenths)) } else { text(tenths) });
+    let shown = SHOWN_TENTHS.load(Ordering::Relaxed);
+    out.push(match (tenths > 0, shown != u32::MAX) {
+        // With frame generation: also the frames shown, the generated ones counted.
+        (true, true) => format!("{} {:.0} MS {:.0} SHOWN", text(tenths), 10_000.0 / f64::from(tenths), f64::from(shown) / 10.0),
+        (true, false) => format!("{}  {:.0} MS", text(tenths), 10_000.0 / f64::from(tenths)),
+        _ => text(tenths),
+    });
     match stats {
         Some(s) => {
             out.push(format!("CPU {:.0}%  GAME {:.1} CORES", s.cpu_all, s.cores));

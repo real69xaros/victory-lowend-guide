@@ -10612,6 +10612,16 @@ impl Meter {
         let frames = f64::from(self.frames);
         let fps = frames / elapsed.as_secs_f64();
         crate::fpsbox::set(fps);
+        // With frame generation: the frames shown a second, the title's and the generated ones.
+        let shown_fps = if crate::framegen::on() {
+            static LAST_MADE: AtomicU64 = AtomicU64::new(0);
+            let made = crate::framegen::MADE[0].load(Ordering::Relaxed);
+            let new = made.saturating_sub(LAST_MADE.swap(made, Ordering::Relaxed));
+            Some(fps + new as f64 / elapsed.as_secs_f64())
+        } else {
+            None
+        };
+        crate::fpsbox::set_shown(shown_fps);
         let ms = elapsed.as_secs_f64() * 1000.0 / frames;
         let draws = (drawn - self.drawn) as f64 / frames;
         (self.since, self.frames, self.drawn) = (std::time::Instant::now(), 0, drawn);
@@ -10869,7 +10879,10 @@ impl Meter {
             self.caption = Some(buffer);
         }
         let Some(caption) = &self.caption else { return };
-        let text = format!(" | VIctory {fps:.0} fps {ms:.1} ms/frame {draws:.0} draws/frame");
+        let text = match shown_fps {
+            Some(shown) => format!(" | VIctory {fps:.0} fps ({shown:.0} shown with frame generation) {ms:.1} ms/frame {draws:.0} draws/frame"),
+            None => format!(" | VIctory {fps:.0} fps {ms:.1} ms/frame {draws:.0} draws/frame"),
+        };
         let mut text: Vec<u16> = caption.iter().copied().chain(text.encode_utf16()).collect();
         text.push(0);
         // Setting the text waits for the window's thread (a title thread,
@@ -11189,7 +11202,11 @@ impl Host {
                 Err(_) => return false,
             },
         };
-        let real = step + 1 >= times;
+        // Predict mode: the real frame was shown at the title's present; every step is a frame
+        // predicted step/times of an interval past it.
+        let predict = crate::framegen::predict();
+        let real = !predict && step + 1 >= times;
+        let t = if predict { 1.0 + step as f32 / times as f32 } else { (step + 1) as f32 / times as f32 };
         // SAFETY: our swap chain and list (its last run was waited for); the frame is ours.
         unsafe {
             let index = p.swap_chain.GetCurrentBackBufferIndex();
@@ -11200,7 +11217,7 @@ impl Host {
             list.reset();
             if real {
                 g.record_held(&list.list, &back);
-            } else if let Err(e) = g.record_step(self, &list.list, &back, (step + 1) as f32 / times as f32) {
+            } else if let Err(e) = g.record_step(self, &list.list, &back, t) {
                 tracing::warn!(error = %e, "a frame between was not generated");
             }
             list.close();

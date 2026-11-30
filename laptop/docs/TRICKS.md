@@ -157,3 +157,7 @@ Status: **kept** (in the preset or a launcher switch worth using), **opt-in** (w
 | 132 | `VICTORY_JOIN_COPIES=1` (adjacent title-memory copies joined; Whiplash default) | kept (presets, -Fast) | walking frames 2,354 / 2,319 (123-127 ms, >250 ms 11 / 10) vs controls 2,220 / 2,221 / 2,342 (128-132 ms): ~3% |
 | 133 | `VICTORY_JOIN_PARTS=8` (Whiplash default; 1 here) | no gain | 2,168 frames, 131 ms |
 | 134 | `VICTORY_PRESENTS_AHEAD=4` / `VICTORY_HEAP_PASS_THREADS=6` on the 1.3.1 set | no clear gain | 2,376 / 2,300 walking frames vs 2,319 / 2,354: within noise; 3 and 4 stay |
+| 135 | `VICTORY_JOIN_COPIES` turning test: today's set vs Safe while turning (60 consecutive frames) | finding | no one-frame flashes in either; Safe 165 ms / >250 ms 53 vs 133 ms / 16 with today's set |
+| 136 | Frame generation 3x (interpolation) played | not for this laptop | player: looks weird, no gain felt; it holds the real frame back (~60 ms more lag) |
+| 137 | `VICTORY_VI_FRAMEGEN_MODE=predict` (new: frames predicted past the newest, nothing held back, no added lag) | opt-in, not usable here | at a 1920x1080 window the motion search and the extra frames took the GPU to 92 %: real fps 8 -> 2.7, warped edges. Frame generation needs a real base of ~20 fps and GPU room this laptop does not have |
+| 138 | Window title and stats box show the frames shown with frame generation (real + generated) | added | "8 fps (24 shown with frame generation)" |
