@@ -19,6 +19,12 @@ use crate::host::host;
 /// behind different locks on purpose: the recording threads take their
 /// tables' dynamic slots from one ring, next to one another.
 const KEPT_PIECES: u32 = 64;
+/// Stripes of the record each host slot was made from (`HostHeap::made`):
+/// slot `i` is at `i / MADE_PIECES` of stripe `i % MADE_PIECES`. One lock over
+/// all slots was waited for ~20 ms a frame by the recording threads and the
+/// submitting thread together (thread profile of 30 Nov). No thread holds
+/// two stripes at once.
+const MADE_PIECES: u32 = 64;
 
 /// Each host heap's identity, handed out in order: a range of dynamic slots
 /// is given back to the heap that took it, and a heap made later at the same
@@ -86,7 +92,7 @@ pub(crate) struct HostHeap {
     dynamic: u32,
     sampler: bool,
     /// The record (view index and generation) each slot was last made from.
-    made: Mutex<Vec<u64>>,
+    made: Vec<Mutex<Vec<u64>>>,
     /// The same, readable without the lock ([`heap_locks`]): written under
     /// the lock wherever `made` is, to 0 before a slot is made again and
     /// to its record only once the slot is made and kept.
@@ -1244,7 +1250,7 @@ impl HostHeap {
             count,
             dynamic: extra,
             sampler,
-            made: Mutex::new(vec![0; count as usize]),
+            made: (0..MADE_PIECES).map(|p| Mutex::new(vec![0; count.saturating_sub(p).div_ceil(MADE_PIECES) as usize])).collect(),
             made_now: (0..count).map(|_| std::sync::atomic::AtomicU64::new(0)).collect(),
             copied: Mutex::new(Vec::new()),
             kept: (0..KEPT_PIECES)
@@ -1647,8 +1653,8 @@ impl HostHeap {
         // texture is held by no slot, may have been let go, and would be
         // made anew here, with the card full. `made` first, then `kept`,
         // as `mirror` takes them.
-        let made = self.made.lock().unwrap_or_else(|e| e.into_inner());
-        made.get(index as usize).is_some_and(|&made| made != 0 && made == key)
+        let (made, at) = self.made_of(index);
+        made.get(at).is_some_and(|&made| made != 0 && made == key)
             && self.kept[(index % KEPT_PIECES) as usize]
                 .lock()
                 .unwrap_or_else(|e| e.into_inner())
@@ -1779,8 +1785,7 @@ impl HostHeap {
             placed.by_slot.iter().map(|(&slot, &start)| (slot, start)).collect()
         };
         let keys: Vec<u64> = {
-            let made = self.made.lock().unwrap_or_else(|e| e.into_inner());
-            slots.iter().map(|&(slot, _)| made.get(slot as usize).copied().unwrap_or(0)).collect()
+            slots.iter().map(|&(slot, _)| self.made_key(slot).unwrap_or(0)).collect()
         };
         let queued: Vec<bool> = {
             let textures = self.textures.lock().unwrap_or_else(|e| e.into_inner());
@@ -1918,10 +1923,10 @@ impl HostHeap {
                 .flat_map(|span| span.1.iter().copied())
                 .collect()
         };
-        let made = self.made.lock().unwrap_or_else(|e| e.into_inner());
         let mut remade = 0;
         for slot in slots {
-            let Some(&key) = made.get(slot as usize) else {
+            let (made, at) = self.made_of(slot);
+            let Some(&key) = made.get(at) else {
                 continue;
             };
             if key == 0 {
@@ -1959,19 +1964,19 @@ impl HostHeap {
     /// the host copy can be let go (`crate::resource::let_go_idle`; a slot
     /// keeps what it views). True if the slot was made.
     pub(crate) fn texture_slot_gone(&self, index: u32) -> bool {
-        let mut made = self.made.lock().unwrap_or_else(|e| e.into_inner());
-        if made.get(index as usize).is_none_or(|&key| key == 0) {
+        let (mut made, at) = self.made_of(index);
+        if made.get(at).is_none_or(|&key| key == 0) {
             return false;
         }
-        self.unmake(&mut made, index);
+        self.unmake(&mut made, at, index);
         STALE[4].fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         true
     }
 
     /// Makes host slot `index` null again, as it is before its view is
     /// made: a null view of the kind it held.
-    fn unmake(&self, made: &mut [u64], index: u32) {
-        let Some(key) = made.get_mut(index as usize).map(std::mem::take) else {
+    fn unmake(&self, made: &mut [u64], at: usize, index: u32) {
+        let Some(key) = made.get_mut(at).map(std::mem::take) else {
             return;
         };
         if let Some(now) = self.made_now.get(index as usize) {
@@ -1985,6 +1990,18 @@ impl HostHeap {
             None => null_view(self.cpu(index)),
         }
         self.keep(index, None);
+    }
+
+    /// The stripe of `made` slot `index` is in, locked, and its place there.
+    fn made_of(&self, index: u32) -> (std::sync::MutexGuard<'_, Vec<u64>>, usize) {
+        let made = self.made[(index % MADE_PIECES) as usize].lock().unwrap_or_else(|e| e.into_inner());
+        (made, (index / MADE_PIECES) as usize)
+    }
+
+    /// The record host slot `index` was made from (0: null), under its stripe's lock alone.
+    fn made_key(&self, index: u32) -> Option<u64> {
+        let (made, at) = self.made_of(index);
+        made.get(at).copied()
     }
 
     /// Title slot `index` is a table's ([`HostHeap::tabled`]). `read`: a
@@ -2635,7 +2652,10 @@ impl HostHeap {
                 _ => {}
             }
         }
-        let mut made = locked(&self.made, 4);
+        // Stale slots of other stripes are made null once this one is let go
+        // (declared first: dropped after `made`).
+        let mut elsewhere = Unmake { heap: self, slots: Vec::new() };
+        let (mut made, at) = (locked(&self.made[(index % MADE_PIECES) as usize], 4), (index / MADE_PIECES) as usize);
         #[cfg(feature = "diagnostics")]
         let held = Held::start(for_draw);
         let view = (tag == VIEW_TAG).then(|| view_at(i, generation)).flatten();
@@ -2644,10 +2664,10 @@ impl HostHeap {
             // title released): nothing to read.
             #[cfg(feature = "diagnostics")]
             mirror_how(MIRROR_NOT_VIEW);
-            if made[index as usize] != 0 {
+            if made[at] != 0 {
                 #[cfg(feature = "diagnostics")]
                 held.slot_changed();
-                made[index as usize] = 0;
+                made[at] = 0;
                 self.made_now[index as usize].store(0, std::sync::atomic::Ordering::Release);
                 self.make_null(index);
                 let _ = self.note_buffer(index, None, false);
@@ -2657,7 +2677,7 @@ impl HostHeap {
             }
             return None;
         };
-        if made[index as usize] != key {
+        if made[at] != key {
             #[cfg(feature = "diagnostics")]
             held.slot_changed();
             // Being made again: not "made" to a reader without the lock
@@ -2669,8 +2689,11 @@ impl HostHeap {
             #[cfg(feature = "diagnostics")]
             let noting = std::time::Instant::now();
             for stale in self.note_buffer(index, Some(&view), for_draw) {
-                if stale != index {
-                    self.unmake(&mut made, stale);
+                if stale == index {
+                } else if stale % MADE_PIECES == index % MADE_PIECES {
+                    self.unmake(&mut made, (stale / MADE_PIECES) as usize, stale);
+                } else {
+                    elsewhere.slots.push(stale);
                 }
             }
             #[cfg(feature = "diagnostics")]
@@ -2695,17 +2718,17 @@ impl HostHeap {
             // time it got sharper.
             if later
                 && keep_views()
-                && view_at(made[index as usize] as u32, (made[index as usize] >> 32) as u32)
+                && view_at(made[at] as u32, (made[at] >> 32) as u32)
                     .is_some_and(|old| same_placed_texture(&old, &view))
             {
                 KEPT_VIEWS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
                 #[cfg(feature = "diagnostics")]
                 mirror_how(MIRROR_KEPT);
                 // The slot goes on showing what it was made from.
-                self.made_now[index as usize].store(made[index as usize], std::sync::atomic::Ordering::Release);
+                self.made_now[index as usize].store(made[at], std::sync::atomic::Ordering::Release);
                 return Some(view);
             }
-            made[index as usize] = if later { 0 } else { key };
+            made[at] = if later { 0 } else { key };
             #[cfg(feature = "diagnostics")]
             mirror_how(if later { MIRROR_LATER } else { MIRROR_MADE });
             #[cfg(feature = "diagnostics")]
@@ -2729,7 +2752,7 @@ impl HostHeap {
             }
             // After the slot is made and kept: a reader without the lock
             // takes the record as made only once it is.
-            self.made_now[index as usize].store(made[index as usize], std::sync::atomic::Ordering::Release);
+            self.made_now[index as usize].store(made[at], std::sync::atomic::Ordering::Release);
         }
         #[cfg(feature = "diagnostics")]
         mirror_how(MIRROR_SAME);
@@ -2739,11 +2762,7 @@ impl HostHeap {
     /// Whether slot `index` is backed by a made host descriptor (tests).
     #[cfg(test)]
     pub(crate) fn made(&self, index: u32) -> bool {
-        self.made
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .get(index as usize)
-            .is_some_and(|&key| key != 0)
+        self.made_key(index).is_some_and(|key| key != 0)
     }
 
     /// Whether host slot `index` shows `buffer`; `None` if it shows no
@@ -2803,8 +2822,7 @@ impl HostHeap {
         };
         // The keys, then the queue, each under its own lock alone.
         let keys: Vec<u64> = {
-            let made = self.made.lock().unwrap_or_else(|e| e.into_inner());
-            slots.iter().map(|&(slot, _)| made.get(slot as usize).copied().unwrap_or(0)).collect()
+            slots.iter().map(|&(slot, _)| self.made_key(slot).unwrap_or(0)).collect()
         };
         // 0 not queued, 1 held, 2 waiting for memory, 3 other.
         let queued: Vec<u8> = {
@@ -2905,7 +2923,7 @@ impl HostHeap {
     /// a slot never made or left null.
     #[cfg(feature = "diagnostics")]
     pub(crate) fn describe_slot(&self, index: u32) -> Option<String> {
-        let key = *self.made.lock().unwrap_or_else(|e| e.into_inner()).get(index as usize)?;
+        let key = self.made_key(index)?;
         if key == 0 {
             return Some("null".into());
         }
@@ -5174,5 +5192,21 @@ mod own_copy_tests {
         assert_eq!(own_bytes_if(true, 8, base, 2, 0, 32, 32, true), None);
         assert_eq!(own_bytes_if(true, 8, base, 2, 4, 0, 0, false), None);
         assert_eq!(own_bytes_if(false, 8, base, 2, 4, 32, 32, true), None);
+    }
+}
+
+/// Slots of other stripes that [`HostHeap::mirror`] found stale, made null
+/// when it lets its own stripe go (each under its own stripe's lock).
+struct Unmake<'a> {
+    heap: &'a HostHeap,
+    slots: Vec<u32>,
+}
+
+impl Drop for Unmake<'_> {
+    fn drop(&mut self) {
+        for &slot in &self.slots {
+            let (mut made, at) = self.heap.made_of(slot);
+            self.heap.unmake(&mut made, at, slot);
+        }
     }
 }
