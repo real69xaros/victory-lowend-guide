@@ -119,3 +119,6 @@ Status: **kept** (in the preset or a launcher switch worth using), **opt-in** (w
 | 94 | Tejvardhan-717/Project-VIsion | nothing to port | launcher over jmehru/victory-amd-rx9070 aae8d6c; its settings (HOLD/PATCH, WINDOW_KB 256 + tails, RT miss) are ones tested here; numbers are on an RTX 4050 6 GB |
 | 95 | LOD 0.35 + small cull 2.5 + vehicle LOD 0.5 on the walking test | dropped | indoors: draws 4,560 vs 4,493, >250 ms 137 vs 26, a 12.2 s stall |
 | 96 | 960x540 output alone on the current set (cold-project-vi 0.3.51: 720p cost the CPU 20 ms) | not adopted | walking 142 vs 142 ms, standing 137 vs 140, >250 ms 15 vs 26: no 20 ms here, softer picture; `-LowVRAM` keeps 540p |
+| 97 | `VICTORY_ASYNC_PRESENT=1` again, on the current set | promising, repeat queued | walking >250 ms 13 vs 37 (control run the same night), standing 135 vs 141 ms, walking 142 vs 146 |
+| 98 | `VICTORY_HELPER_PRIORITY=1` again | promising | walking >250 ms 18 vs 37, standing 135 ms |
+| 99 | Harness: copies removed even when a run fails | kept | 17 copies left by failed runs had filled the disk (6.75 GB) |

@@ -211,3 +211,7 @@ Turning the camera let textures go after 2 s off screen; coming back uploaded th
 `laptop/scripts/walk-report.py` prints these from a walking-test log.
 | MLOD (keep 8 s + LOD 0.35, cull 2.5, vehicle 0.5) | 145 | 153 | 4,560 | 137 | 3 | 12.2 s | 4,083 |
 | M540 (keep 8 s + 960x540 output) | 137 | 142 | 4,586 | 15 | 0 | 0.32 s | 3,980 |
+| MSK (skin fixes, cold cache) | 152 | 143 | 4,462 | 25 | 0 | 0.44 s | 3,822 |
+| MVK2 (keep 8 s, control, same night) | 141 | 146 | 4,465 | 37 | 0 | 0.41 s | 4,013 |
+| MAP (keep 8 s + `ASYNC_PRESENT=1`) | 135 | 142 | 4,469 | 13 | 0 | 0.38 s | 3,974 |
+| MHP (keep 8 s + `HELPER_PRIORITY=1`) | 135 | 145 | 4,422 | 18 | 0 | 0.43 s | 3,988 |
