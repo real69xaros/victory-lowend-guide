@@ -272,10 +272,19 @@ pub(crate) fn now(p: &Arc<Pending>) -> bool {
     p.made.get().is_some_and(|made| made.is_some())
 }
 
+/// The compute program that builds the heads' blend-shape map
+/// (`CS_ComputeBlendshapeMappings`). The title dispatches it once a scene: a dispatch dropped while
+/// its pipeline was still being made left faces without their skin, eyes and teeth floating, for
+/// the scene. Started at creation whatever the list of earlier runs says (after
+/// trustno1-coder/VIctory-NVIDIA #703 via MrEvilGamer/versus 349caf06).
+const HEAD_BLEND_SHAPE_MAP: &str = "61e54e90adccaf6a";
+
 /// At the title's creation of a pipeline: starts it at once if an earlier
 /// run drew with it (during loading, so the world's first frames find it).
 pub(crate) fn early(p: &Arc<Pending>) {
-    if !p.shaders.is_empty() && super::library::wanted_early(&p.key) {
+    if !p.shaders.is_empty()
+        && (super::library::wanted_early(&p.key) || p.shaders.iter().any(|s| s.hash == HEAD_BLEND_SHAPE_MAP))
+    {
         super::library::EARLY.fetch_add(1, Ordering::Relaxed);
         start(p, EARLY);
     }

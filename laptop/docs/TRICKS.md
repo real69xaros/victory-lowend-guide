@@ -119,7 +119,12 @@ Status: **kept** (in the preset or a launcher switch worth using), **opt-in** (w
 | 94 | Tejvardhan-717/Project-VIsion | nothing to port | launcher over jmehru/victory-amd-rx9070 aae8d6c; its settings (HOLD/PATCH, WINDOW_KB 256 + tails, RT miss) are ones tested here; numbers are on an RTX 4050 6 GB |
 | 95 | LOD 0.35 + small cull 2.5 + vehicle LOD 0.5 on the walking test | dropped | indoors: draws 4,560 vs 4,493, >250 ms 137 vs 26, a 12.2 s stall |
 | 96 | 960x540 output alone on the current set (cold-project-vi 0.3.51: 720p cost the CPU 20 ms) | not adopted | walking 142 vs 142 ms, standing 137 vs 140, >250 ms 15 vs 26: no 20 ms here, softer picture; `-LowVRAM` keeps 540p |
-| 97 | `VICTORY_ASYNC_PRESENT=1` again, on the current set | promising, repeat queued | walking >250 ms 13 vs 37 (control run the same night), standing 135 vs 141 ms, walking 142 vs 146 |
-| 98 | `VICTORY_HELPER_PRIORITY=1` again | promising | walking >250 ms 18 vs 37, standing 135 ms |
+| 97 | `VICTORY_ASYNC_PRESENT=1` again, on the current set | kept (-Fast default, 30 Nov) | walking >250 ms 13 vs 37 (control run the same night), standing 135 vs 141 ms, walking 142 vs 146 |
+| 98 | `VICTORY_HELPER_PRIORITY=1` again | kept with 97 | walking >250 ms 18 vs 37, standing 135 ms |
 | 99 | Harness: copies removed even when a run fails | kept | 17 copies left by failed runs had filled the disk (6.75 GB) |
 | 100 | Shader cache warm-up must set `VICTORY_VIEW_LIMIT=999999` (and `VICTORY_HOST_WAVE=32`) | kept (scripts) | the key includes the host view-heap limit: warmed without it, every runtime lookup missed (hits 0, misses 2,667) |
+| 101 | Skin build (Marvisak #1696, NVIctory bake sources, #3845) + warmed cache + async present + helper priority | kept (-Fast default) | three walking runs with async present: >250 ms 13 / 7 / 21 vs 37 without; median 142-149 ms (no change); cache hits 2,664, misses 3 |
+| 102 | Fayberr/Victory-United shader optimiser passes (MEM_FWD, LICM, BARRIERS, SPEC_LICM) | not ported | its opt.rs base differs by ~1,300 lines; the card is ~27 of ~145 ms here, so even a big shader gain would barely show |
+| 103 | Victory-United fuller-heap packing (`VICTORY_POOL_FULLEST`), texture size cap | not ported | no such pool in this tree; our small-texture pool already packs fullest-first |
+| 104 | Head blend-shape map made early (VIctory-NVIDIA #703 via Versus) | kept | the face pipeline is built ~70 s before its first use (it was made late, faces missing in some cutscenes); walking run: standing 132 ms (best so far), walking 142 ms, >250 ms 16; cutscene frames correct |
+| 105 | `VICTORY_INPLACE=1` (title memory windows read in place, no copy) on the walking test | testing | targets the ~30 ms of copies; earlier only checked for RAM |

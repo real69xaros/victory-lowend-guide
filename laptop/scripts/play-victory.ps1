@@ -1,4 +1,4 @@
-# Starts your copy of the title under VIctory (the fxceless fork plus fixes from other forks,
+﻿# Starts your copy of the title under VIctory (the fxceless fork plus fixes from other forks,
 # built from branch good-G13 in C:\vi\victory-good). Offline by design.
 #
 # Controls: Xbox controller, and/or keyboard and mouse played like a PC game (fxceless PR #577):
@@ -33,10 +33,10 @@ param(
   [switch]$LowVRAM, [switch]$Release, [switch]$TexturePool,
   [switch]$ResidentMips, [switch]$CopyBatch, [switch]$TraceUploadOverlaps, [switch]$Report, [string]$Symptom, [switch]$SmallTextures, [ValidateSet(0,1,2)][int]$Residency = 0, [ValidateRange(0.0,1.0)][double]$Sharpen = 0, [ValidateRange(0.0,0.2)][double]$Dehaze = 0, [switch]$AmbientSettle, [switch]$UploadGuard, [switch]$NoTricks, [switch]$NoFrameGen, [switch]$FrameGen, [ValidateRange(2,10)][int]$FrameGenX = 2,
   [string]$Game = 'D:\Games\xbox-dump\game_scarlett_master.exe',
-  [string]$FastBuildDir = 'C:\vi\victory-build-dath9',
+  [string]$FastBuildDir = 'C:\vi\victory-build-skin',
   [string]$SaveSource = 'C:\vi\victory-data',
   [string]$FastData = 'C:\vi\victory-data-dath',
-  [string]$DiagCache = 'C:\vi\victory-cache-dath2',
+  [string]$DiagCache = 'C:\vi\victory-cache-skin',
   [string]$ReleaseCache = 'C:\vi\victory-cache-dath-release',
   [string]$RunsDir = 'C:\vi\runs',
   [string]$WorkDir = (Join-Path $PSScriptRoot '..\..')
@@ -110,6 +110,8 @@ if ($Fast) {
     $s.VICTORY_CARD_SYNC_BATCH = '1'; $s.VICTORY_CARD_HASH_LEN = '1'; $s.VICTORY_CARD_HASH_WIDE = '1'
     # streamed-out textures kept 8 s instead of 2 (walking test: stutters >250 ms 115 -> 26, worst 9.4 -> 0.42 s)
     $s.VICTORY_TEXTURE_KEEP_MS = '8000'
+    # present on its own thread, our helper threads above normal (walking test 30 Nov: stutters >250 ms 37 -> 7-21)
+    $s.VICTORY_ASYNC_PRESENT = '1'; $s.VICTORY_HELPER_PRIORITY = '1'
     # frame generation stays opt-in (-FrameGen): at about 7 real fps the frames between show their guesses
     # and input feels later (player, 29 Nov)
     if (!$PSBoundParameters.ContainsKey('Sharpen')) { $Sharpen = 0.5 }
