@@ -1511,6 +1511,8 @@ fn hosted(this: This, make: bool) -> Option<Made> {
             && r.desc.sample_count <= 1;
         let drop = drop_levels(&r.desc);
         if shape_fits && r.host.placed.load(Relaxed) && crate::tiles::wanted()
+            // (A skin bake's own sources are made committed: NVIctory 3ff25da0.)
+            && !crate::texture::force_tile_room()
             && (drop == 0 || crate::tiles::resident_mip_range())
             && u32::from(r.desc.mip_levels) - drop > 1
         {
@@ -2516,11 +2518,11 @@ impl OnDemand {
     /// Held levels get tiles only while the card has room ([`room`]).
     /// Returns whether a level is still without its tiles: the caller
     /// records the upload again later.
-    pub(crate) fn uploaded(&self, held: u32, memory: u64) -> bool {
+    pub(crate) fn uploaded(&self, held: u32, memory: u64, force_room: bool) -> bool {
         let Some(tiled) = &self.0.tiled else {
             return false;
         };
-        let (changed, waiting) = tiled.uploaded(&self.0.texture, held, room());
+        let (changed, waiting) = tiled.uploaded(&self.0.texture, held, force_room || room());
         if changed {
             crate::descriptor::host::levels_changed(memory);
         }
