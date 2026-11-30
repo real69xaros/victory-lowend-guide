@@ -24,7 +24,8 @@ Windows 11, Series S profile, 1280x720 output with the world drawn at half size 
 |---|---|---|---|
 | Start (older G-line build) | ~2.8-3.1 fps | | textures missing, milky picture |
 | 28 Nov `-Fast` (`laptop-fast`) | 6.4 fps (156 ms a frame) | | rooms lit and textured |
-| **Now, 30 Nov (`-Fast`)** | **~7.1-7.3 fps** (138-140 ms a frame, steady median) | **142 ms median, 26 frames over 250 ms in 5 min, worst 0.42 s** | 0 textures shown empty, ~450 MB less VRAM, sharper and less milky |
+| 30 Nov night (`-Fast`) | ~7.1-7.3 fps (138-140 ms a frame, steady median) | 142 ms median, 26 frames over 250 ms in 5 min, worst 0.42 s | 0 textures shown empty, ~450 MB less VRAM, sharper and less milky |
+| **Now, 30 Nov morning (`-Fast`)** | **~7.6-7.9 fps while walking** (1,983-2,069 frames in 260 s vs 1,764-1,925) | **131-138 ms median, 10 frames over 250 ms** | faces in cutscenes, comparison shadow samplers fixed, presents no longer wait for the submitting thread |
 
 Frame times are the framelog's median of a steady stretch; walking is the 425-700 s window of the walking test
 ([`laptop/scripts/move-batch.ps1`](laptop/scripts/move-batch.ps1), [`walk-report.py`](laptop/scripts/walk-report.py)).
@@ -40,10 +41,13 @@ What moved the needle, in order (each against a control run, all in [results/run
 7. **Textures kept 8 s after leaving the screen** (`VICTORY_TEXTURE_KEEP_MS=8000`): walking stutters 115 -> 26, worst 9.4 -> 0.42 s.
 8. **Picture**: upload guard (no late upload over a baked skin), near-air fog cap (trustno1 #1930), NaN froxels zeroed,
    room light that settles by the clock, CAS sharpening 0.5 and a 0.03 black point.
-9. **Windows: hardware-accelerated GPU scheduling OFF** (6.4 -> 5.0 fps with it on). Close Discord and browsers:
+9. **Presents go behind the queue** (`VICTORY_PRESENT_PLANES_BEHIND=1`, `VICTORY_PRESENTS_AHEAD=3`): a thread profile
+   showed the game's present waiting ~92 ms a frame for our submitting thread; async present had never applied to
+   presents with the interface plane. About 9% more frames while walking, stutters unchanged.
+10. **Windows: hardware-accelerated GPU scheduling OFF** (6.4 -> 5.0 fps with it on). Close Discord and browsers:
    the same settings ran 4.8 or 4.0 fps depending on how much RAM Windows had paged out.
 
-Tried and dropped, with numbers, in [docs/TRICKS.md](laptop/docs/TRICKS.md) (95 entries): frame generation at ~7 real fps
+Tried and dropped, with numbers, in [docs/TRICKS.md](laptop/docs/TRICKS.md) (115 entries): frame generation at ~7 real fps
 (opt-in `-FrameGen`), residency priorities, lower texture budgets, faster texture queue, render scale 0.42, shadow atlas
 1024, title LOD switches, light refresh, parallel prepare, working-set pinning, finer window grids, GI pass skips.
 
@@ -60,6 +64,11 @@ Tried and dropped, with numbers, in [docs/TRICKS.md](laptop/docs/TRICKS.md) (95 
 The matched diagnostic screenshots kept the window mesh, props and lighting, with softer posters. Release used 553 MiB less shared GPU memory in the late samples, with a small frame-time improvement. The Release run had no matching capture or detailed stall trace. Each setting had one run in an indoor scene. See the [benchmark details](laptop/results/runs.md#lowvram-and-release) and [reproduction steps](laptop/docs/TESTING.md#reproduce-the-lowvram-comparison).
 
 ## Where the time goes (one ~140 ms frame, 30 Nov)
+- **Thread profile (walking)**: nothing is CPU-bound. The game's job threads are idle ~63 % of the time, its main thread
+  ~97 %; our submitting thread works ~64 ms a frame under one lock. Frames run one after another: the next big step is
+  overlapping a frame's preparation with the previous frame's submission and copy-back.
+- **Heap buffer pass every other frame, ~75 ms**: ~48,000 bindless buffer views looked at, ~70 % of them new each pass
+  (views made ~31 ms). It is the heavy half of the heavy/light frame pairs while walking.
 - **Card ~106 ms of work a frame**: ~99 ms the game's own shaders (Primary probe GI ~15 ms, cascade shadows ~8-10 ms,
   screen probes ~5 ms, TAA ~3 ms, then 1,000+ shaders), ~7 ms ours. They are compute work: fewer pixels barely help.
   25 of the 26 heaviest shaders already translate straight to 32-lane waves.
