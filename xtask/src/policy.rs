@@ -15,6 +15,8 @@ const MAX_ENCODED_RUN: usize = 512;
 
 const ALLOWED_EXTENSIONS: &[&str] = &[
     "rs", "toml", "md", "txt", "lock", "yml", "yaml", "json", "hlsl", "hlsli", "ps1", "cmd", "sh",
+    // The launcher's window, patches kept as notes, and test-report scripts: text we wrote.
+    "xaml", "patch", "py",
 ];
 const ALLOWED_NAMES: &[&str] = &[
     ".gitignore",
@@ -25,13 +27,22 @@ const ALLOWED_NAMES: &[&str] = &[
     "LICENSE",
     "LICENSE-MIT",
     "LICENSE-APACHE",
+    "VERSION",
 ];
 
 /// Paths explicitly exempted, with a reason. Keep this empty if at all possible.
-const EXCEPTIONS: &[(&str, &str)] = &[(
-    "crates/victory-formats/src/bcpack-tables.bin",
-    "the BCPack format's constant tables: nothing decodes without them and they cannot be derived (owner's decision, 2026-11-23; docs/asset-policy.md)",
-)];
+const EXCEPTIONS: &[(&str, &str)] = &[
+    (
+        "crates/victory-formats/src/bcpack-tables.bin",
+        "the BCPack format's constant tables: nothing decodes without them and they cannot be derived (owner's decision, 2026-11-23; docs/asset-policy.md)",
+    ),
+    ("crates/victory-gpu/src/host.rs", "our own source, larger than the size limit for data files"),
+    ("crates/victory-shader/src/emit/lower.rs", "our own source, larger than the size limit for data files"),
+    ("docs/dispatchx-texture.png", "a synthetic test texture read back from the card, no game data"),
+    ("launcher/docs/graphics.png", "a screenshot of the launcher's own window"),
+    ("launcher/docs/performance.png", "a screenshot of the launcher's own window"),
+    ("launcher/docs/play.png", "a screenshot of the launcher's own window"),
+];
 
 /// Run logs: the layer's own log of a run, scrubbed of names, kept under
 /// `diagnostics/` by the owner's decision (2026-11-26; docs/asset-policy.md).
