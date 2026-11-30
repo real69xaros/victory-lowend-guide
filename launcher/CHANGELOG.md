@@ -2,6 +2,12 @@
 
 Newest first. The launcher shows the entries newer than your version when an update is out.
 
+## 1.3.5 (30 Nov 2026)
+- A shader cache folder the game cannot write to (for example inside Program Files, without administrator
+  rights) is never saved, so every session translated shaders again and stuttered. The launcher now checks,
+  moves the cache to its own folder when needed and says so on the Play page; press Pre-build shaders once.
+- The Play page warns when the save folder cannot be written to.
+
 ## 1.3.4 (30 Nov 2026)
 - New **Auto** preset (the default for new installs): reads your graphics card's memory, CPU threads and RAM
   and picks the settings. 2-3 GB cards get the Low VRAM set; 4 GB cards get Fast (as measured); 6, 8 and 12+ GB

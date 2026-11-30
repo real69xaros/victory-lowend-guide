@@ -34,7 +34,28 @@ function Read-Config {
     } catch { Write-LauncherLog "settings.json could not be read, defaults used: $($_.Exception.Message)" }
   }
   if (-not $d.paths.engine -or -not $d.paths.game) { Find-Paths $d }
+  # A shader cache the engine cannot write to (Program Files without administrator rights) is never filled:
+  # every session translated every shader again, silently. It moves to the launcher's own folder.
+  if ($d.paths.cache -and -not (Test-Writable $d.paths.cache)) {
+    $own = Join-Path $env:LOCALAPPDATA 'VIctoryLauncher\shader-cache'
+    Write-LauncherLog "Shader cache folder $($d.paths.cache) cannot be written to: using $own instead."
+    $script:CacheMoved = $d.paths.cache
+    $d.paths.cache = $own
+    New-Item -ItemType Directory -Force $own | Out-Null
+    try { Save-Config $d } catch {}
+  }
   $d
+}
+
+# Whether this user can create files in a folder (made if missing). Program Files is not writable without
+# administrator rights, and the engine does not say so when its writes there fail.
+function Test-Writable([string]$dir) {
+  try {
+    if (-not (Test-Path -LiteralPath $dir)) { New-Item -ItemType Directory -Force $dir -ErrorAction Stop | Out-Null }
+    $probe = Join-Path $dir ".victory-write-test-$PID"
+    [IO.File]::WriteAllText($probe, 'ok'); Remove-Item -LiteralPath $probe -Force -ErrorAction SilentlyContinue
+    $true
+  } catch { $false }
 }
 
 function Save-Config($cfg) {
@@ -114,6 +135,8 @@ function Test-Paths($cfg) {
   if (-not $cfg.paths.game -or -not (Test-Path -LiteralPath $cfg.paths.game)) { $problems += 'Game executable not set (Settings > Paths).' }
   if (-not $cfg.paths.engine -or -not (Test-Path -LiteralPath $cfg.paths.engine)) { $problems += 'VIctory engine (victory.exe) not found. Build it on the Updates page or set its path.' }
   if ($cfg.paths.cache -and -not (Test-Path -LiteralPath $cfg.paths.cache)) { $problems += 'Shader cache folder does not exist: the first start translates every shader (slow).' }
+  if ($script:CacheMoved) { $problems += "The shader cache was in a folder Windows does not let the game write to ($($script:CacheMoved)), so it was never saved. It now lives in the launcher's folder: press Pre-build shaders once." }
+  if ($cfg.paths.data -and (Test-Path -LiteralPath $cfg.paths.data) -and -not (Test-Writable $cfg.paths.data)) { $problems += "The save folder cannot be written to ($($cfg.paths.data)): progress is not saved. Move it out of Program Files (Paths page)." }
   $problems
 }
 
