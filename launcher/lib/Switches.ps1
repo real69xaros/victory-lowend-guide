@@ -22,7 +22,11 @@ function New-DefaultConfig {
                               ambientSettle = $true; bakeSourcesMB = 512; processPriority = 'AboveNormal' }
     advanced    = [ordered]@{ logLevel = 'info'; overrides = [ordered]@{} }
     updates     = [ordered]@{ autoCheck = $true; autoInstallLauncher = $true; repo = 'real69xaros/victory-lowend-guide'; branch = 'main'; lastChecked = ''; profile = 'diag' }
-    ui          = [ordered]@{ minimizeOnPlay = $false; keepSessions = 30; lastSeenVersion = '' }
+    ui          = [ordered]@{ minimizeOnPlay = $false; keepSessions = 30; lastSeenVersion = ''
+                              # After each play: a report (PC, settings, fps, the log's last lines; no user name, no
+                              # paths of yours) to the developer's Discord channel, to find what to optimize next.
+                              sendReports = $true; reportNoticeShown = $false; reportId = '' }
+    reports     = [ordered]@{ webhook = 'https://discord.com/api/webhooks/1577048863687049266/AHgmgIA3uXduxjyF0lVS2yvDeVYlkyXZFeg_yHvjdXgvDtPkJv3OpsC8qnJ_1PSeDaT0' }
   }
 }
 

@@ -33,7 +33,9 @@ function Read-Config {
       if ($d.advanced.overrides -isnot [System.Collections.IDictionary]) { $d.advanced.overrides = [ordered]@{} }
     } catch { Write-LauncherLog "settings.json could not be read, defaults used: $($_.Exception.Message)" }
   }
-  if (-not $d.paths.engine -or -not $d.paths.game) { Find-Paths $d }
+  if (-not $d.paths.engine -or -not $d.paths.game -or -not $d.paths.source) { Find-Paths $d }
+  # A random id that tells one player's reports from another's (nothing else about the PC is in it).
+  if (-not $d.ui.reportId) { $d.ui.reportId = [guid]::NewGuid().ToString('N'); try { Save-Config $d } catch {} }
   # A shader cache the engine cannot write to (Program Files without administrator rights) is never filled:
   # every session translated every shader again, silently. It moves to the launcher's own folder.
   if ($d.paths.cache -and -not (Test-Writable $d.paths.cache)) {
@@ -67,6 +69,10 @@ function Save-Config($cfg) {
 function Find-Paths($cfg) {
   $repo = Split-Path $PSScriptRoot -Parent | Split-Path -Parent
   if (-not $cfg.paths.source -and (Test-Path (Join-Path $repo 'Cargo.toml'))) { $cfg.paths.source = $repo }
+  if (-not $cfg.paths.source) {
+    $own = Join-Path $env:LOCALAPPDATA 'VIctoryLauncher\source'   # what Set up my PC and Get source clone
+    if (Test-Path -LiteralPath (Join-Path $own 'Cargo.toml')) { $cfg.paths.source = $own }
+  }
   $roots = @('C:\vi', (Join-Path $env:USERPROFILE 'code'), (Split-Path $repo -Parent)) | Where-Object { $_ -and (Test-Path $_) }
   if (-not $cfg.paths.engine) {
     $own = Join-Path $env:LOCALAPPDATA 'VIctoryLauncher\engine\victory.exe'   # what Set up my PC builds

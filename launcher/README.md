@@ -39,6 +39,13 @@ Downloaded the repository as a zip instead? Double-click **`Install.cmd`** in th
 **Nothing to install.** It is Windows PowerShell 5.1 and WPF, which every Windows 10/11 PC has. It is all
 readable source: no executable is shipped or downloaded, ever.
 
+## Session reports
+
+After each play the launcher sends a short report to the developer's Discord channel: your PC's parts (CPU,
+graphics card, RAM), your settings, the fps and where the frame time went, and the last 3,000 lines of the game's
+log. Your Windows user name and your folders are removed; a random id (made on your PC) tells your reports apart.
+It is how the next optimizations are found. Turn it off on the **Logs** page ("Send a report after each play").
+
 ## Start it (without installing)
 
 Double-click **`Launch VIctory.cmd`**. On the first start it looks for your game, the engine

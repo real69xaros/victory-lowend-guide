@@ -2,6 +2,14 @@
 
 Newest first. The launcher shows the entries newer than your version when an update is out.
 
+## 1.3.8 (30 Nov 2026)
+- Session reports: after each play the launcher sends a short report to the developer's Discord channel (your PC's
+  parts, your settings, the fps, where the frame time went, and the game log's last lines; your user name and
+  folders are left out), to find the next optimizations. On by default; turn it off on the Logs page ("Send a
+  report after each play"). The launcher says so once, before the first play.
+- Source tree found and fetched on its own: Update and build engine gets the source first when there is none
+  (no need to fill in the Source tree path), and the copy Set up my PC made is picked up.
+
 ## 1.3.7 (30 Nov 2026)
 - Auto on 6 GB and larger cards drops one texture level (it was none): the CPU prepares every texture before the
   card gets it, and on an RTX 4070 SUPER that took the game from 9.7 to about 12 fps. Still sharp. Auto users get

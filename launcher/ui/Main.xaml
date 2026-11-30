@@ -348,6 +348,7 @@
             <TextBox x:Name="LogFilter" ToolTip="Show only lines containing this (e.g. ERROR, WARN, fps)"/>
             <StackPanel Grid.Column="1" Orientation="Horizontal" Margin="8,0,0,0">
               <Button x:Name="FilterErrors" Content="Errors"/><Button x:Name="FilterFps" Content="fps lines"/>
+              <CheckBox x:Name="SendReports" Content="Send a report after each play" VerticalAlignment="Center" Margin="0,0,10,0" Foreground="#C9D1DC" ToolTip="After each play the launcher sends a report (your PC, settings, fps and the log's last lines; no user name or paths of yours) to the developer's Discord channel, to find what to optimize next"/>
               <TextBox x:Name="ReportNote" Width="200" ToolTip="What happened (goes into the report)" Margin="0,0,8,0"/>
               <Button x:Name="MakeReport" Style="{StaticResource Primary}" Content="Make report" Margin="0"/>
             </StackPanel>

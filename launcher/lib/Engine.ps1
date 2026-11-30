@@ -95,7 +95,7 @@ function Limit-Sessions($cfg) {
 
 # A zip to share when something goes wrong: the log's last 3,000 lines, the session's settings and a system
 # summary. Your user name is replaced in every path.
-function New-Report($cfg, [string]$sessionDir, [string]$note) {
+function New-Report($cfg, [string]$sessionDir, [string]$note, [string]$outDir = '') {
   $tmp = Join-Path $env:TEMP "victory-report-$(Get-Date -Format yyyyMMddHHmmss)"
   New-Item -ItemType Directory -Force $tmp | Out-Null
   $scrub = { param($t) $t -replace [regex]::Escape($env:USERPROFILE), '%USERPROFILE%' -replace [regex]::Escape($env:USERNAME), '<user>' }
@@ -108,8 +108,82 @@ function New-Report($cfg, [string]$sessionDir, [string]$note) {
   }
   & $scrub ((Get-SystemReport | Out-String)) | Set-Content (Join-Path $tmp 'system.txt') -Encoding UTF8
   if ($note) { $note | Set-Content (Join-Path $tmp 'what-happened.txt') -Encoding UTF8 }
-  $zip = Join-Path ([Environment]::GetFolderPath('Desktop')) "victory-report-$(Get-Date -Format yyyyMMdd-HHmm).zip"
+  if (-not $outDir) { $outDir = [Environment]::GetFolderPath('Desktop') }
+  $zip = Join-Path $outDir "victory-report-$(Get-Date -Format yyyyMMdd-HHmmss).zip"
   Compress-Archive -Path (Join-Path $tmp '*') -DestinationPath $zip -Force
   Remove-Item -Recurse -Force $tmp -ErrorAction SilentlyContinue
   $zip
+}
+
+# What a session's log says of the world (frames with over 500 draws): medians of where the time went, the
+# long frames and the shader cache.
+function Get-SessionStats([string]$log) {
+  $st = [ordered]@{ worldSamples = 0 }
+  if (-not (Test-Path -LiteralPath $log)) { return $st }
+  $rows = New-Object System.Collections.Generic.List[object]
+  $long250 = 0; $long900 = 0; $hits = $null; $misses = $null
+  $fs = [IO.File]::Open($log, 'Open', 'Read', 'ReadWrite'); $sr = New-Object IO.StreamReader($fs)
+  try { $all = $sr.ReadToEnd() } finally { $sr.Dispose(); $fs.Dispose() }
+  foreach ($l in $all -split "`n") {
+    if ($l -match '([0-9.]+) fps, ([0-9.]+) ms/frame \(([0-9.]+) preparing: copies ([0-9.]+) ms [0-9.]+ MB, textures ([0-9.]+) ms .*?; ([0-9.]+) on the GPU; ([0-9.]+) copying back.*?(\d+) draws/frame.*?passes ([0-9.]+) ms') {
+      if ([int]$Matches[8] -gt 500) { $rows.Add(@([double]$Matches[1], [double]$Matches[2], [double]$Matches[3], [double]$Matches[4], [double]$Matches[5], [double]$Matches[7], [double]$Matches[8], [double]$Matches[9])) }
+    } elseif ($l -match 'long frame \d+ at [0-9.]+ s: (\d+) ms') {
+      if ([int]$Matches[1] -gt 900) { $long900++ } elseif ([int]$Matches[1] -gt 250) { $long250++ }
+    } elseif ($l -match 'shaders from the cache and translated so far hits=(\d+) misses=(\d+)') {
+      $hits = [int]$Matches[1]; $misses = [int]$Matches[2]
+    }
+  }
+  $med = { param($i) $v = @($rows | ForEach-Object { $_[$i] } | Sort-Object); if ($v.Count) { $v[[int]($v.Count / 2)] } else { 0 } }
+  $st.worldSamples = $rows.Count
+  foreach ($n in @(@('fps', 0), @('msFrame', 1), @('preparing', 2), @('copies', 3), @('textures', 4), @('copyingBack', 5), @('draws', 6), @('heapPass', 7))) {
+    $st[$n[0]] = & $med $n[1]
+  }
+  $st.long250 = $long250; $st.long900 = $long900; $st.cacheHits = $hits; $st.cacheMisses = $misses
+  $st
+}
+
+# After a play: the report zip and a summary sent to the developer's Discord channel (ui.sendReports, on by
+# default; off on the Logs page). Nothing is sent for a start that never drew a frame of the game's.
+function Send-SessionReport($cfg, [string]$sessionDir, $sum, [string]$version) {
+  $hook = "$($cfg.reports.webhook)"
+  if (-not $cfg.ui.sendReports -or -not $hook) { return 'off' }
+  if (-not $sum -or [int]$sum.samples -lt 3) { return 'too short' }
+  $stats = Get-SessionStats (Join-Path $sessionDir 'log.txt')
+  $sys = Get-SystemReport
+  $hw = Get-HardwareInfo
+  $info = $null; try { $info = Get-Content -LiteralPath (Join-Path $sessionDir 'session.json') -Raw | ConvertFrom-Json } catch {}
+  $e = if ($info) { $info.environment } else { $null }
+  $mins = if ($info) { [int](((Get-Date) - [datetime]$info.started).TotalMinutes) } else { 0 }
+  $cpu = "$($sys['CPU'])"; $vram = [Math]::Round($hw.VramMB / 1024)
+  $hags = ("$($sys['GPU scheduling'])" -split ' ')[0]; $plan = ("$($sys['Power plan'])" -split ' \(')[0]
+  $lines = @(
+    "**Launcher $version** | player ``$($cfg.ui.reportId.Substring(0, 8))`` | preset **$($cfg.preset)** | $mins min"
+    "PC: $cpu | $($hw.GpuName) $vram GB | $($hw.RamGB) GB RAM | GPU scheduling $hags | $plan"
+    "Settings: $(if ($e) { "$($e.VICTORY_DISPLAY_MODE), drop mips $($e.VICTORY_TEXTURE_DROP_MIPS), budget $($e.VICTORY_TEXTURE_BUDGET_MB) MB, frame gen $(if ($e.VICTORY_VI_FRAMEGEN) { 'on' } else { 'off' }), heap threads $($e.VICTORY_HEAP_PASS_THREADS)" } else { '?' })"
+    "Result: median **$($sum.fpsMedian) fps**, best $($sum.fpsBest), $($sum.vramMB) MB VRAM, exit $($sum.exitCode)$(if (@($sum.problems).Count) { ", PROBLEMS: $(@($sum.problems) -join ', ')" })"
+  )
+  if ($stats.worldSamples) {
+    $lines += "World ($($stats.worldSamples) samples): $($stats.msFrame) ms/frame, preparing $($stats.preparing) (copies $($stats.copies), textures $($stats.textures)), copying back $($stats.copyingBack), heap pass $($stats.heapPass), $($stats.draws) draws | stutters >250 ms $($stats.long250), >900 ms $($stats.long900)"
+  } else { $lines += 'World: never reached (no frame with over 500 draws in the log)' }
+  if ($null -ne $stats.cacheHits) { $lines += "Shader cache: $($stats.cacheHits) found, $($stats.cacheMisses) translated" }
+  $content = ($lines -join "`n")
+  if ($content.Length -gt 1900) { $content = $content.Substring(0, 1900) }
+  $zip = New-Report $cfg $sessionDir '' $env:TEMP
+  try {
+    Add-Type -AssemblyName System.Net.Http
+    [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
+    $client = New-Object System.Net.Http.HttpClient
+    $client.Timeout = [TimeSpan]::FromSeconds(60)
+    $form = New-Object System.Net.Http.MultipartFormDataContent
+    $payload = @{ content = $content; username = 'VIctory reports'; allowed_mentions = @{ parse = @() } } | ConvertTo-Json -Depth 4 -Compress
+    $form.Add((New-Object System.Net.Http.StringContent($payload, [Text.Encoding]::UTF8, 'application/json')), 'payload_json')
+    $bytes = [IO.File]::ReadAllBytes($zip)
+    $file = New-Object System.Net.Http.ByteArrayContent(, $bytes)
+    $file.Headers.ContentType = [System.Net.Http.Headers.MediaTypeHeaderValue]::Parse('application/zip')
+    $form.Add($file, 'files[0]', (Split-Path $zip -Leaf))
+    $resp = $client.PostAsync($hook, $form).GetAwaiter().GetResult()
+    $code = [int]$resp.StatusCode
+    $client.Dispose()
+    if ($code -ge 200 -and $code -lt 300) { 'sent' } else { "not sent (HTTP $code)" }
+  } finally { Remove-Item -LiteralPath $zip -Force -ErrorAction SilentlyContinue }
 }

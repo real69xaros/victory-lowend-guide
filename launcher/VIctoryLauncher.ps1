@@ -220,6 +220,10 @@ $ui.ResetAll.Add_Click({
 # ---- play ----------------------------------------------------------------------------------------------------
 $ui.PlayButton.Add_Click({
   try {
+    if (-not $cfg.ui.reportNoticeShown) {
+      $cfg.ui.reportNoticeShown = $true; Save-Config $cfg
+      if ($cfg.ui.sendReports) { Show-Message "After each play the launcher sends a short report to the developer (Real_Xaros): your PC's parts, your settings, the fps and the last lines of the game's log. Your user name and your folders are left out. It is how the next optimizations are found.`n`nTurn it off any time on the Logs page (Send a report after each play)." 'Session reports' }
+    }
     $script:session = Start-Game $cfg
     $script:sessionStart = Get-Date
     $ui.PlayButton.IsEnabled = $false; $ui.StopButton.IsEnabled = $true
@@ -256,7 +260,15 @@ function Update-Live {
     $ui.PlayStatus.Text = "Game closed (exit $($sum.exitCode))."
     $ui.LastSession.Text = "Median {0:0.0} fps, best {1:0.0} fps, {2} MB VRAM. {3}" -f $sum.fpsMedian, $sum.fpsBest, $sum.vramMB, $(if ($sum.problems.Count) { 'Problems: ' + ($sum.problems -join ', ') } else { 'No problems seen in the log.' })
     if ($window.WindowState -eq 'Minimized') { $window.WindowState = 'Normal' }
-    Limit-Sessions $cfg
+    if ($cfg.ui.sendReports) {
+      $dirDone = $s.Dir
+      Start-Background { param($c, $d, $sm, $v) Send-SessionReport $c $d $sm $v } @($cfg, $dirDone, $sum, $script:LauncherVersion) {
+        param($r, $err)
+        if ($err) { Write-LauncherLog "report not sent: $err"; Set-Status 'The session report could not be sent (no internet?).' }
+        else { Write-LauncherLog "session report: $r"; if ($r -eq 'sent') { Set-Status 'Session report sent to the developer (turn this off on the Logs page).' } }
+        Limit-Sessions $cfg
+      }
+    } else { Limit-Sessions $cfg }
   }
 }
 
@@ -283,6 +295,8 @@ $ui.FilterFps.Add_Click({ $ui.LogFilter.Text = 'ms/frame' })
 $ui.RefreshLogs.Add_Click({ Update-SessionsList })
 $ui.OpenLogFolder.Add_Click({ $p = if ($ui.SessionsList.SelectedItem) { $ui.SessionsList.SelectedItem.Path } else { $cfg.paths.logs }; if (Test-Path $p) { Start-Process explorer.exe $p } })
 $ui.LauncherLog.Add_Click({ $p = Join-Path $script:AppHome 'launcher.log'; if (Test-Path $p) { Start-Process notepad.exe $p } })
+$ui.SendReports.IsChecked = [bool]$cfg.ui.sendReports
+$ui.SendReports.Add_Click({ $cfg.ui.sendReports = [bool]$ui.SendReports.IsChecked; Save-Config $cfg; Set-Status $(if ($cfg.ui.sendReports) { 'Session reports will be sent after each play.' } else { 'Session reports are off.' }) })
 $ui.MakeReport.Add_Click({
   try {
     $dir = if ($ui.SessionsList.SelectedItem) { $ui.SessionsList.SelectedItem.Path } else { '' }
@@ -362,7 +376,21 @@ $ui.BranchBox.Add_LostFocus({ if ($ui.BranchBox.Text -match '^[\w./-]+$') { $cfg
 $ui.ProfileBox.Add_SelectionChanged({ if (-not $script:loading) { $cfg.updates.profile = Get-Combo $ui.ProfileBox; Save-Config $cfg } })
 function Start-Build([switch]$NoPull) {
   if ($script:session) { Show-Message 'Close the game first.'; return }
-  if (-not $cfg.paths.source -or -not $cfg.paths.engine) { Show-Message 'Set the source tree and engine paths first (Paths page).'; return }
+  if (-not $cfg.paths.engine) { $cfg.paths.engine = Join-Path $script:AppHome 'engine\victory.exe'; $ui.EnginePath.Text = $cfg.paths.engine; Save-Config $cfg }
+  if (-not $cfg.paths.source -or -not (Test-Path -LiteralPath (Join-Path $cfg.paths.source 'Cargo.toml'))) {
+    $own = Join-Path $script:AppHome 'source'
+    if (Test-Path -LiteralPath (Join-Path $own 'Cargo.toml')) { $cfg.paths.source = $own; $ui.SourcePath.Text = $own; Save-Config $cfg }
+    else {
+      # No source yet: it is fetched first (git clone of the launcher's repository), then the build starts.
+      try {
+        $script:build = Start-SourceClone $cfg; $script:build.ThenBuild = $true
+        $ui.BuildLogView.Text = "No source tree yet: getting it from github.com/$($cfg.updates.repo) first ...`r`n"
+        $ui.GetSource.IsEnabled = $false; $ui.UpdateEngine.IsEnabled = $false; $ui.BuildOnly.IsEnabled = $false
+        Set-Status 'Getting the source, then building ...'
+      } catch { Show-Message $_.Exception.Message }
+      return
+    }
+  }
   $script:build = Start-EngineUpdate $cfg -NoPull:$NoPull
   $ui.BuildLogView.Text = ''; $ui.UpdateEngine.IsEnabled = $false; $ui.BuildOnly.IsEnabled = $false; $ui.PlayButton.IsEnabled = $false
   Set-Status 'Building the engine ...'
@@ -420,6 +448,7 @@ function Update-BuildLog {
         $cfg.paths.source = $b.Dest; $ui.SourcePath.Text = $b.Dest
         if (-not $cfg.paths.engine) { $cfg.paths.engine = Join-Path $script:AppHome 'engine\victory.exe'; $ui.EnginePath.Text = $cfg.paths.engine }
         Save-Config $cfg; Update-UpdateTexts; Update-Env
+        if ($b.ThenBuild) { $ui.BuildLogView.AppendText("`r`nSource ready. Building the engine ...`r`n"); Start-Build -NoPull; return }
         $ui.BuildLogView.AppendText("`r`nSource ready. Next: Update and build engine.`r`n")
         Set-Status 'Source ready: press Update and build engine.'
       } else { Set-Status 'The clone failed (see the log above).' }
