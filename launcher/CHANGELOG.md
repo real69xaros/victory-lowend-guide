@@ -2,6 +2,11 @@
 
 Newest first. The launcher shows the entries newer than your version when an update is out.
 
+## 1.3.7 (30 Nov 2026)
+- Auto on 6 GB and larger cards drops one texture level (it was none): the CPU prepares every texture before the
+  card gets it, and on an RTX 4070 SUPER that took the game from 9.7 to about 12 fps. Still sharp. Auto users get
+  it when the launcher updates.
+
 ## 1.3.6 (30 Nov 2026)
 - Pre-build shaders fixed. Until now it only checked the shaders and kept nothing, and the engine's own
   warm-up filed what it made under a key the game never looked up. Now the warm-up opens the graphics card

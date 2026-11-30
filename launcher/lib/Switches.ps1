@@ -49,7 +49,7 @@ function Get-HardwareInfo {
 }
 
 # The Auto preset: Fast's measured speed set, scaled to the PC. Only a 4 GB RTX 3050 laptop with 12 threads was
-# measured; larger cards get more of the GPU's own work (sharper output, fuller textures, more filtering) and
+# measured; larger cards get more of the GPU's own work (sharper output, more filtering) and
 # stronger CPUs more threads on the per-frame heap pass. The internal render scale stays at 0.5 (0.75 and 1.0
 # stop the game).
 function Set-AutoSettings($cfg) {
@@ -59,8 +59,10 @@ function Set-AutoSettings($cfg) {
   if ($v -gt 0 -and $v -lt 3500) { $g.output = '960x540'; $g.dropMips = 4; $g.textureBudgetMB = 1024 }   # 2-3 GB cards, integrated graphics
   elseif ($v -lt 5500)           { }                                                                       # 4 GB: Fast as measured
   elseif ($v -lt 7500)           { $g.output = '1600x900'; $g.dropMips = 1; $g.textureBudgetMB = 2048; $g.maxAniso = 4 }
-  elseif ($v -lt 11500)          { $g.output = '1920x1080'; $g.dropMips = 0; $g.textureBudgetMB = 3072; $g.maxAniso = 8 }
-  else                           { $g.output = '1920x1080'; $g.dropMips = 0; $g.textureBudgetMB = 6144; $g.maxAniso = 16; $g.textureKeepS = 20 }
+  elseif ($v -lt 11500)          { $g.output = '1920x1080'; $g.dropMips = 1; $g.textureBudgetMB = 3072; $g.maxAniso = 8 }
+  else                           { $g.output = '1920x1080'; $g.dropMips = 1; $g.textureBudgetMB = 6144; $g.maxAniso = 16; $g.textureKeepS = 20 }
+  # Textures are prepared on the CPU before the card gets them: full detail (drop 0) cost a 12 GB RTX 4070 SUPER
+  # 5-15 ms a frame; one level dropped took it from 9.7 to ~12 fps (player report, 30 Nov). So 1 from 6 GB up.
   $t = $hw.Threads
   $p.heapPassThreads = if ($t -le 6) { 1 } elseif ($t -le 8) { 2 } elseif ($t -le 16) { 4 } else { 6 }
   if ($t -le 6) { $p.presentsAhead = 1 }
