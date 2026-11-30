@@ -33,6 +33,7 @@ function Read-Config {
       if ($d.advanced.overrides -isnot [System.Collections.IDictionary]) { $d.advanced.overrides = [ordered]@{} }
     } catch { Write-LauncherLog "settings.json could not be read, defaults used: $($_.Exception.Message)" }
   }
+  Repair-Paths $d
   if (-not $d.paths.engine -or -not $d.paths.game -or -not $d.paths.source) { Find-Paths $d }
   # A random id that tells one player's reports from another's (nothing else about the PC is in it).
   if (-not $d.ui.reportId) { $d.ui.reportId = [guid]::NewGuid().ToString('N'); try { Save-Config $d } catch {} }
@@ -63,6 +64,20 @@ function Test-Writable([string]$dir) {
 function Save-Config($cfg) {
   New-Item -ItemType Directory -Force $script:AppHome | Out-Null
   $cfg | ConvertTo-Json -Depth 8 | Set-Content -LiteralPath $script:ConfigPath -Encoding UTF8
+}
+
+# A path box holds a folder or file on this PC (C:\... or \\server\...): anything else (a web address pasted
+# into Source tree, stray text) is dropped, so it is found again or asked for, instead of stopping the launcher.
+function Repair-Paths($cfg) {
+  foreach ($k in @($cfg.paths.Keys)) {
+    $v = "$($cfg.paths[$k])".Trim().Trim('"')
+    if ($v -and $v -notmatch '^([A-Za-z]:\\|\\\\)') {
+      Write-LauncherLog "path '$k' is not a folder on this PC ($v): cleared"
+      $v = ''
+    }
+    $cfg.paths[$k] = $v
+  }
+  if (-not $cfg.paths.logs) { $cfg.paths.logs = Join-Path $env:LOCALAPPDATA 'VIctoryLauncher\logs' }
 }
 
 # First start: look where this repository's scripts put things, and beside the launcher.

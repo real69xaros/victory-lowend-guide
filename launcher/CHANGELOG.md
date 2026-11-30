@@ -2,6 +2,10 @@
 
 Newest first. The launcher shows the entries newer than your version when an update is out.
 
+## 1.4.1 (30 Nov 2026)
+- A web address or other text in a path box (for example a GitHub link in Source tree) stopped the launcher on
+  every start. Path boxes now only take folders on this PC; anything else is dropped and found again.
+
 ## 1.4.0 (30 Nov 2026)
 - Windows 10 fixed: the game stopped at its first frames there, because Windows 10's own DirectX 12 does not know
   a feature the game's shaders use. The engine now asks for Microsoft's newer DirectX 12 runtime (the Agility SDK),

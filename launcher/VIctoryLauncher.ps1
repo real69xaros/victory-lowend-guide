@@ -517,6 +517,7 @@ $ui.BrowseLogs.Add_Click({ Select-Folder $ui.LogsPath })
 $ui.SavePaths.Add_Click({
   $cfg.paths.game = $ui.GamePath.Text.Trim(); $cfg.paths.engine = $ui.EnginePath.Text.Trim(); $cfg.paths.source = $ui.SourcePath.Text.Trim()
   $cfg.paths.data = $ui.DataPath.Text.Trim(); $cfg.paths.cache = $ui.CachePath.Text.Trim(); $cfg.paths.logs = $ui.LogsPath.Text.Trim()
+  Repair-Paths $cfg
   $cfg.ui.keepSessions = [int](Get-Combo $ui.KeepSessionsBox); $cfg.ui.minimizeOnPlay = [bool]$ui.MinimizeCheck.IsChecked
   Save-Config $cfg; Update-PathProblems; Update-Env; Set-Status 'Paths saved.'
 })
