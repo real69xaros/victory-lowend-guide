@@ -34,7 +34,7 @@ Downloaded the repository as a zip instead? Double-click **`Install.cmd`** in th
 3. **Play** page: press **Pre-build shaders** once (30-60 minutes, in a window of its own). It translates every
    shader into the cache first, so your first sessions do not stall. Needed again only after an engine update
    that changes the shader translator.
-4. **Play** page: keep the **Fast** preset and press **PLAY**.
+4. **Play** page: keep the **Auto** preset (it picks settings for your graphics card, CPU and RAM) and press **PLAY**.
 
 **Nothing to install.** It is Windows PowerShell 5.1 and WPF, which every Windows 10/11 PC has. It is all
 readable source: no executable is shipped or downloaded, ever.

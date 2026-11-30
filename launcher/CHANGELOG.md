@@ -2,6 +2,17 @@
 
 Newest first. The launcher shows the entries newer than your version when an update is out.
 
+## 1.3.4 (30 Nov 2026)
+- New **Auto** preset (the default for new installs): reads your graphics card's memory, CPU threads and RAM
+  and picks the settings. 2-3 GB cards get the Low VRAM set; 4 GB cards get Fast (as measured); 6, 8 and 12+ GB
+  cards get more of the GPU's work: sharper output (up to 1080p), full-detail textures, larger texture budgets
+  (up to 6 GB) and more filtering. CPUs with more threads get more heap-pass threads; under 16 GB of RAM
+  textures leave sooner. The Play page shows what it found. Your current preset is kept; pick Auto to use it.
+- Paths found on their own: the game is searched for on Desktop, Documents, Downloads, Games folders and each
+  drive's top folders; the engine built by Set up my PC is picked up; with no shader cache folder yet, one is
+  made under the launcher's own folder.
+- Texture budget can be set to 4096 or 6144 MB.
+
 ## 1.3.3 (30 Nov 2026)
 - Pre-build shaders: one button (Play page and Updates page) translates every shader of the game into the
   shader cache with your saved settings, in a window of its own (30-60 minutes, once). The first sessions

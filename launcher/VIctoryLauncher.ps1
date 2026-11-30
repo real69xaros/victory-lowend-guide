@@ -125,7 +125,11 @@ function Update-PathProblems {
 }
 
 # ---- presets ------------------------------------------------------------------------------------------------
-foreach ($name in $script:Presets.Keys) { [void]$ui.PresetList.Items.Add([pscustomobject]@{ Name = $name; Description = $script:Presets[$name] }) }
+foreach ($name in $script:Presets.Keys) {
+  $desc = $script:Presets[$name]
+  if ($name -eq 'Auto') { try { $desc = "$desc $(Get-AutoSummary)" } catch {} }
+  [void]$ui.PresetList.Items.Add([pscustomobject]@{ Name = $name; Description = $desc })
+}
 $ui.PresetList.Add_SelectionChanged({
   if ($script:loading -or -not $ui.PresetList.SelectedItem) { return }
   $name = $ui.PresetList.SelectedItem.Name

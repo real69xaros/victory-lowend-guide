@@ -2,6 +2,7 @@
 # plain descriptions for the Advanced page. Every number in a description comes from laptop/docs/TRICKS.md.
 
 $script:Presets = [ordered]@{
+  'Auto'     = 'Picks the settings from your graphics card memory, CPU threads and RAM (on a 4 GB card it is Fast).'
   'Fast'     = 'Recommended. Every change that measured faster on a 4 GB laptop, 720p output.'
   'Low VRAM' = '960x540 output, blurrier textures (mip drop 4), 1280 MB texture budget. For 4 GB cards that run out.'
   'Quality'  = '1080p output, same speed settings as Fast. Sharper, a little slower.'
@@ -13,7 +14,7 @@ function New-DefaultConfig {
   [ordered]@{
     version     = 1
     paths       = [ordered]@{ game = ''; engine = ''; source = ''; data = ''; cache = ''; logs = (Join-Path $env:LOCALAPPDATA 'VIctoryLauncher\logs') }
-    preset      = 'Fast'
+    preset      = 'Auto'
     graphics    = [ordered]@{ console = 'series-s'; output = '1280x720'; sharpen = 0.5; dehaze = 0.03; frameGen = $false; frameGenX = 2;
                               dropMips = 2; textureBudgetMB = 1536; textureKeepS = 8; maxAniso = 0; overlay = 'full' }
     performance = [ordered]@{ presentsBehind = $true; presentsAhead = 3; heapPassThreads = 4; listUploadPool = $true; asyncPresent = $true;
@@ -25,11 +26,60 @@ function New-DefaultConfig {
   }
 }
 
+# What the PC has, read once: the largest graphics card's own memory (the registry's 64-bit size; WMI's
+# AdapterRAM stops at 4 GB), its name, CPU threads and RAM.
+function Get-HardwareInfo {
+  if ($script:Hardware) { return $script:Hardware }
+  $h = [ordered]@{ GpuName = 'unknown'; VramMB = 0; Threads = [Environment]::ProcessorCount; RamGB = 0 }
+  try {
+    $class = 'HKLM:\SYSTEM\CurrentControlSet\Control\Class\{4d36e968-e325-11ce-bfc1-08002be10318}'
+    foreach ($k in Get-ChildItem $class -ErrorAction SilentlyContinue | Where-Object { $_.PSChildName -match '^\d{4}$' }) {
+      $props = Get-ItemProperty $k.PSPath -ErrorAction SilentlyContinue
+      $bytes = $props.'HardwareInformation.qwMemorySize'
+      if (-not $bytes) { $bytes = $props.'HardwareInformation.MemorySize' }
+      if ($bytes -is [byte[]]) { $bytes = if ($bytes.Length -ge 8) { [BitConverter]::ToUInt64($bytes, 0) } else { [BitConverter]::ToUInt32($bytes, 0) } }
+      if (-not $bytes) { continue }
+      $mb = [int]([double]$bytes / 1MB)
+      if ($mb -gt $h.VramMB) { $h.VramMB = $mb; $h.GpuName = "$($props.DriverDesc)" }
+    }
+  } catch {}
+  try { $h.RamGB = [int][Math]::Round((Get-CimInstance Win32_ComputerSystem).TotalPhysicalMemory / 1GB) } catch {}
+  $script:Hardware = $h
+  $h
+}
+
+# The Auto preset: Fast's measured speed set, scaled to the PC. Only a 4 GB RTX 3050 laptop with 12 threads was
+# measured; larger cards get more of the GPU's own work (sharper output, fuller textures, more filtering) and
+# stronger CPUs more threads on the per-frame heap pass. The internal render scale stays at 0.5 (0.75 and 1.0
+# stop the game).
+function Set-AutoSettings($cfg) {
+  $hw = Get-HardwareInfo
+  $g = $cfg.graphics; $p = $cfg.performance
+  $v = $hw.VramMB
+  if ($v -gt 0 -and $v -lt 3500) { $g.output = '960x540'; $g.dropMips = 4; $g.textureBudgetMB = 1024 }   # 2-3 GB cards, integrated graphics
+  elseif ($v -lt 5500)           { }                                                                       # 4 GB: Fast as measured
+  elseif ($v -lt 7500)           { $g.output = '1600x900'; $g.dropMips = 1; $g.textureBudgetMB = 2048; $g.maxAniso = 4 }
+  elseif ($v -lt 11500)          { $g.output = '1920x1080'; $g.dropMips = 0; $g.textureBudgetMB = 3072; $g.maxAniso = 8 }
+  else                           { $g.output = '1920x1080'; $g.dropMips = 0; $g.textureBudgetMB = 6144; $g.maxAniso = 16; $g.textureKeepS = 20 }
+  $t = $hw.Threads
+  $p.heapPassThreads = if ($t -le 6) { 1 } elseif ($t -le 8) { 2 } elseif ($t -le 16) { 4 } else { 6 }
+  if ($t -le 6) { $p.presentsAhead = 1 }
+  # Under 16 GB of RAM: the game alone keeps 6-7 GB resident, so textures leave sooner and bakes upload less.
+  if ($hw.RamGB -gt 0 -and $hw.RamGB -lt 15) { $g.textureKeepS = [Math]::Min([int]$g.textureKeepS, 4); $p.bakeSourcesMB = 256 }
+}
+
+# One line on what Auto found, for the Play page.
+function Get-AutoSummary {
+  $hw = Get-HardwareInfo
+  'Auto found: {0}, {1:N0} GB video memory, {2} threads, {3} GB RAM.' -f $hw.GpuName, ($hw.VramMB / 1024), $hw.Threads, $hw.RamGB
+}
+
 # Applies a preset to a config (graphics + performance). 'Custom' leaves it as it is.
 function Set-Preset($cfg, [string]$name) {
   $d = New-DefaultConfig
   if ($cfg.graphics -and $cfg.graphics.overlay) { $d.graphics.overlay = $cfg.graphics.overlay }   # a taste, not a speed setting: kept
   switch ($name) {
+    'Auto'     { $cfg.graphics = $d.graphics; $cfg.performance = $d.performance; Set-AutoSettings $cfg }
     'Fast'     { $cfg.graphics = $d.graphics; $cfg.performance = $d.performance }
     'Low VRAM' { $cfg.graphics = $d.graphics; $cfg.performance = $d.performance
                  $cfg.graphics.output = '960x540'; $cfg.graphics.dropMips = 4; $cfg.graphics.textureBudgetMB = 1280 }

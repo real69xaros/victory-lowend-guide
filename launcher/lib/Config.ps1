@@ -48,6 +48,10 @@ function Find-Paths($cfg) {
   if (-not $cfg.paths.source -and (Test-Path (Join-Path $repo 'Cargo.toml'))) { $cfg.paths.source = $repo }
   $roots = @('C:\vi', (Join-Path $env:USERPROFILE 'code'), (Split-Path $repo -Parent)) | Where-Object { $_ -and (Test-Path $_) }
   if (-not $cfg.paths.engine) {
+    $own = Join-Path $env:LOCALAPPDATA 'VIctoryLauncher\engine\victory.exe'   # what Set up my PC builds
+    if (Test-Path -LiteralPath $own) { $cfg.paths.engine = $own }
+  }
+  if (-not $cfg.paths.engine) {
     foreach ($r in $roots) {
       foreach ($c in @('victory-build-skin\victory.exe', 'victory-build-skin\diag\victory.exe', 'victory-build-q\victory.exe')) {
         $p = Join-Path $r $c
@@ -58,6 +62,11 @@ function Find-Paths($cfg) {
   }
   if (-not $cfg.paths.cache) {
     foreach ($r in $roots) { $p = Join-Path $r 'victory-cache-skin'; if (Test-Path $p) { $cfg.paths.cache = $p; break } }
+  }
+  if (-not $cfg.paths.cache) {
+    # None yet: one of the launcher's own, made now.
+    $cfg.paths.cache = Join-Path $env:LOCALAPPDATA 'VIctoryLauncher\shader-cache'
+    New-Item -ItemType Directory -Force $cfg.paths.cache | Out-Null
   }
   if (-not $cfg.paths.data) {
     foreach ($r in $roots) { foreach ($c in @('victory-data-dath', 'victory-data')) { $p = Join-Path $r $c; if (Test-Path $p) { $cfg.paths.data = $p; break } }; if ($cfg.paths.data) { break } }
@@ -75,6 +84,28 @@ function Find-Paths($cfg) {
       }
     }
   }
+  if (-not $cfg.paths.game) { $found = Find-Game; if ($found) { $cfg.paths.game = $found } }
+}
+
+# Looks for game_scarlett_master.exe where a dump is usually kept: Desktop, Documents, Downloads and Games
+# folders (three levels down), then each fixed drive's top two levels (system folders skipped).
+function Find-Game {
+  $name = 'game_scarlett_master.exe'
+  $skip = '^(Windows|Program Files|Program Files \(x86\)|ProgramData|\$Recycle\.Bin|System Volume Information|Recovery|PerfLogs)$'
+  $deep = @([Environment]::GetFolderPath('Desktop'), [Environment]::GetFolderPath('MyDocuments'), (Join-Path $env:USERPROFILE 'Downloads'), (Join-Path $env:USERPROFILE 'Games'))
+  $drives = @(Get-CimInstance Win32_LogicalDisk -Filter 'DriveType=3' -ErrorAction SilentlyContinue | ForEach-Object { "$($_.DeviceID)\" })
+  foreach ($d in $drives) { foreach ($n in 'Games', 'XboxGames', 'vi', 'xbox-dump') { $deep += (Join-Path $d $n) } }
+  foreach ($root in $deep | Where-Object { $_ -and (Test-Path -LiteralPath $_) }) {
+    $hit = Get-ChildItem -LiteralPath $root -Filter $name -File -Recurse -Depth 3 -ErrorAction SilentlyContinue | Select-Object -First 1
+    if ($hit) { return $hit.FullName }
+  }
+  foreach ($d in $drives) {
+    foreach ($top in Get-ChildItem -LiteralPath $d -Directory -ErrorAction SilentlyContinue | Where-Object { $_.Name -notmatch $skip }) {
+      $hit = Get-ChildItem -LiteralPath $top.FullName -Filter $name -File -Recurse -Depth 1 -ErrorAction SilentlyContinue | Select-Object -First 1
+      if ($hit) { return $hit.FullName }
+    }
+  }
+  $null
 }
 
 # What a path check says for the Play page: missing pieces, in plain words.

@@ -215,7 +215,7 @@
           <ComboBox x:Name="DropMipsBox" HorizontalAlignment="Left" Margin="0,4,0,0"><ComboBoxItem Content="0"/><ComboBoxItem Content="1"/><ComboBoxItem Content="2"/><ComboBoxItem Content="3"/><ComboBoxItem Content="4"/></ComboBox>
           <TextBlock Text="2 lets textures fit on a 4 GB card. 4 saves ~200 MB more but is blurrier. 0 needs 8 GB or more." Style="{StaticResource Hint}"/>
           <TextBlock Text="Texture budget (MB)"/>
-          <ComboBox x:Name="BudgetBox" HorizontalAlignment="Left" Margin="0,4,0,0"><ComboBoxItem Content="1024"/><ComboBoxItem Content="1280"/><ComboBoxItem Content="1536"/><ComboBoxItem Content="2048"/><ComboBoxItem Content="3072"/></ComboBox>
+          <ComboBox x:Name="BudgetBox" HorizontalAlignment="Left" Margin="0,4,0,0"><ComboBoxItem Content="1024"/><ComboBoxItem Content="1280"/><ComboBoxItem Content="1536"/><ComboBoxItem Content="2048"/><ComboBoxItem Content="3072"/><ComboBoxItem Content="4096"/><ComboBoxItem Content="6144"/></ComboBox>
           <TextBlock Text="Video memory for textures. Lower budgets left surfaces missing in tests." Style="{StaticResource Hint}"/>
           <StackPanel Orientation="Horizontal"><TextBlock Text="Keep textures (s)" Width="150"/><Slider x:Name="KeepSlider" Minimum="2" Maximum="20" TickFrequency="1"/><TextBlock x:Name="KeepValue" Margin="12,0,0,0" Width="50"/></StackPanel>
           <TextBlock Text="How long textures that left the screen stay loaded. 8 s cut walking stutters from 115 to 26; 20 s was worse." Style="{StaticResource Hint}"/>
