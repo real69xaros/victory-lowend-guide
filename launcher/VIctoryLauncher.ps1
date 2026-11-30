@@ -1,0 +1,429 @@
+# VIctory Launcher: a window for starting the title under VIctory with measured presets, per-switch settings,
+# live fps, session logs, reports, and updates built from public source.
+# Start it with "Launch VIctory.cmd" (double-click). Windows PowerShell 5.1 and WPF only: nothing to install.
+param([switch]$NoUpdateCheck, [string]$Snapshot)
+$ErrorActionPreference = 'Stop'
+Add-Type -AssemblyName PresentationFramework, PresentationCore, WindowsBase, System.Windows.Forms
+
+. (Join-Path $PSScriptRoot 'lib\Switches.ps1')
+. (Join-Path $PSScriptRoot 'lib\Config.ps1')
+. (Join-Path $PSScriptRoot 'lib\Engine.ps1')
+. (Join-Path $PSScriptRoot 'lib\Update.ps1')
+. (Join-Path $PSScriptRoot 'lib\System.ps1')
+
+# ---- window -------------------------------------------------------------------------------------------------
+$xamlText = Get-Content -LiteralPath (Join-Path $PSScriptRoot 'ui\Main.xaml') -Raw
+$window = [Windows.Markup.XamlReader]::Parse($xamlText)
+$ui = @{}
+foreach ($m in [regex]::Matches($xamlText, 'x:Name="(\w+)"')) { $ui[$m.Groups[1].Value] = $window.FindName($m.Groups[1].Value) }
+
+$cfg = Read-Config
+if (-not $Snapshot -and -not (Test-Path -LiteralPath $script:ConfigPath)) { Save-Config $cfg }   # first start: keep the paths found
+$script:loading = $false
+$script:session = $null
+$script:build = $null
+$script:jobs = New-Object System.Collections.ArrayList
+
+function Set-Status([string]$t) { $ui.StatusBar.Text = "$(Get-Date -Format HH:mm)  $t" }
+function Show-Message([string]$t, [string]$title = 'VIctory Launcher') { [void][Windows.MessageBox]::Show($window, $t, $title) }
+function Ask([string]$t) { [Windows.MessageBox]::Show($window, $t, 'VIctory Launcher', 'YesNo', 'Question') -eq 'Yes' }
+
+# Runs a script block on a runspace of its own; $done gets its result on the UI thread (polled by the timer).
+function Start-Background([scriptblock]$work, [object[]]$arguments, [scriptblock]$done) {
+  $ps = [powershell]::Create()
+  $libs = @('Switches', 'Config', 'Engine', 'Update', 'System') | ForEach-Object { Join-Path $PSScriptRoot "lib\$_.ps1" }
+  # One script: the libraries dot-sourced into its scope, then the work run as a child of it (it sees them).
+  [void]$ps.AddScript({ param($libs, $work, $workArgs) foreach ($l in $libs) { . $l }; & ([scriptblock]::Create($work)) @workArgs })
+  [void]$ps.AddArgument($libs).AddArgument($work.ToString()).AddArgument(@($arguments))
+  [void]$script:jobs.Add(@{ Ps = $ps; Handle = $ps.BeginInvoke(); Done = $done })
+}
+
+# ---- combo / config helpers ---------------------------------------------------------------------------------
+function Set-Combo($box, $value) {
+  foreach ($i in $box.Items) { if ("$($i.Content)" -eq "$value") { $box.SelectedItem = $i; return } }
+  $item = New-Object Windows.Controls.ComboBoxItem; $item.Content = "$value"; [void]$box.Items.Add($item); $box.SelectedItem = $item
+}
+function Get-Combo($box) { if ($box.SelectedItem) { "$($box.SelectedItem.Content)" } else { '' } }
+
+function Set-UiFromConfig {
+  $script:loading = $true
+  try {
+    $g = $cfg.graphics; $p = $cfg.performance
+    $ui.PresetList.SelectedItem = @($ui.PresetList.Items | Where-Object { $_.Name -eq $cfg.preset })[0]
+    Set-Combo $ui.ConsoleBox $g.console; Set-Combo $ui.OutputBox $g.output
+    $ui.SharpenSlider.Value = [double]$g.sharpen; $ui.DehazeSlider.Value = [double]$g.dehaze
+    Set-Combo $ui.AnisoBox $g.maxAniso; Set-Combo $ui.DropMipsBox $g.dropMips; Set-Combo $ui.BudgetBox $g.textureBudgetMB
+    $ui.KeepSlider.Value = [double]$g.textureKeepS; $ui.FrameGenCheck.IsChecked = [bool]$g.frameGen; Set-Combo $ui.FrameGenXBox $g.frameGenX
+    $ui.PresentsBehindCheck.IsChecked = [bool]$p.presentsBehind; Set-Combo $ui.PresentsAheadBox $p.presentsAhead
+    Set-Combo $ui.HeapThreadsBox $p.heapPassThreads; $ui.ListPoolCheck.IsChecked = [bool]$p.listUploadPool
+    $ui.FillAheadCheck.IsChecked = [bool]$p.fillAheadKeep; $ui.CardSyncCheck.IsChecked = [bool]$p.cardSyncBatch
+    $ui.SmallTexCheck.IsChecked = [bool]$p.smallTextures; $ui.UploadGuardCheck.IsChecked = [bool]$p.uploadGuard
+    $ui.AmbientSettleCheck.IsChecked = [bool]$p.ambientSettle; $ui.AsyncPresentCheck.IsChecked = [bool]$p.asyncPresent
+    $ui.HelperPrioCheck.IsChecked = [bool]$p.helperPriority; Set-Combo $ui.BakeMBBox $p.bakeSourcesMB; Set-Combo $ui.PriorityBox $p.processPriority
+    Set-Combo $ui.LogLevelBox $cfg.advanced.logLevel
+    $ui.AutoCheckCheck.IsChecked = [bool]$cfg.updates.autoCheck; $ui.RepoBox.Text = $cfg.updates.repo; $ui.BranchBox.Text = $cfg.updates.branch
+    Set-Combo $ui.ProfileBox $cfg.updates.profile
+    $ui.GamePath.Text = $cfg.paths.game; $ui.EnginePath.Text = $cfg.paths.engine; $ui.SourcePath.Text = $cfg.paths.source
+    $ui.DataPath.Text = $cfg.paths.data; $ui.CachePath.Text = $cfg.paths.cache; $ui.LogsPath.Text = $cfg.paths.logs
+    Set-Combo $ui.KeepSessionsBox $cfg.ui.keepSessions; $ui.MinimizeCheck.IsChecked = [bool]$cfg.ui.minimizeOnPlay
+  } finally { $script:loading = $false }
+  Update-Labels; Update-Overrides; Update-Env; Update-PathProblems
+}
+
+function Update-Labels {
+  $ui.SharpenValue.Text = '{0:0.00}' -f $ui.SharpenSlider.Value
+  $ui.DehazeValue.Text = '{0:0.00}' -f $ui.DehazeSlider.Value
+  $ui.KeepValue.Text = '{0:0} s' -f $ui.KeepSlider.Value
+}
+
+# Reads the Graphics and Performance pages into the config; any change there makes the preset Custom.
+function Read-Pages {
+  if ($script:loading) { return }
+  $g = $cfg.graphics; $p = $cfg.performance
+  $g.console = Get-Combo $ui.ConsoleBox; $g.output = Get-Combo $ui.OutputBox
+  $g.sharpen = [Math]::Round($ui.SharpenSlider.Value, 2); $g.dehaze = [Math]::Round($ui.DehazeSlider.Value, 2)
+  $g.maxAniso = [int](Get-Combo $ui.AnisoBox); $g.dropMips = [int](Get-Combo $ui.DropMipsBox); $g.textureBudgetMB = [int](Get-Combo $ui.BudgetBox)
+  $g.textureKeepS = [int]$ui.KeepSlider.Value; $g.frameGen = [bool]$ui.FrameGenCheck.IsChecked; $g.frameGenX = [int](Get-Combo $ui.FrameGenXBox)
+  $p.presentsBehind = [bool]$ui.PresentsBehindCheck.IsChecked; $p.presentsAhead = [int](Get-Combo $ui.PresentsAheadBox)
+  $p.heapPassThreads = [int](Get-Combo $ui.HeapThreadsBox); $p.listUploadPool = [bool]$ui.ListPoolCheck.IsChecked
+  $p.fillAheadKeep = [bool]$ui.FillAheadCheck.IsChecked; $p.cardSyncBatch = [bool]$ui.CardSyncCheck.IsChecked
+  $p.smallTextures = [bool]$ui.SmallTexCheck.IsChecked; $p.uploadGuard = [bool]$ui.UploadGuardCheck.IsChecked
+  $p.ambientSettle = [bool]$ui.AmbientSettleCheck.IsChecked; $p.asyncPresent = [bool]$ui.AsyncPresentCheck.IsChecked
+  $p.helperPriority = [bool]$ui.HelperPrioCheck.IsChecked; $p.bakeSourcesMB = [int](Get-Combo $ui.BakeMBBox); $p.processPriority = Get-Combo $ui.PriorityBox
+  if ($cfg.preset -ne 'Custom') {
+    $cfg.preset = 'Custom'
+    $script:loading = $true; $ui.PresetList.SelectedItem = @($ui.PresetList.Items | Where-Object { $_.Name -eq 'Custom' })[0]; $script:loading = $false
+  }
+  Update-Labels; Save-Config $cfg; Update-Env; Set-Status 'Saved. Preset: Custom.'
+}
+
+function Update-Env {
+  $e = Get-GameEnvironment $cfg
+  $ui.EffectiveEnv.Text = (($e.GetEnumerator() | ForEach-Object {
+    $v = "$($_.Value)"; if ($v.Length -gt 90) { $v = $v.Substring(0, 87) + '...' }; '{0}={1}' -f $_.Key, $v }) -join "`r`n")
+}
+
+function Update-Overrides {
+  $ui.OverridesList.Items.Clear()
+  foreach ($k in @($cfg.advanced.overrides.Keys)) {
+    [void]$ui.OverridesList.Items.Add([pscustomobject]@{ Key = $k; Value = $(if ("$($cfg.advanced.overrides[$k])" -eq '') { '(removed)' } else { $cfg.advanced.overrides[$k] }) })
+  }
+}
+
+function Update-PathProblems {
+  $pp = @(Test-Paths $cfg)
+  $ui.PathProblems.Text = ($pp -join "`n")
+  $ui.PlayButton.IsEnabled = ($pp.Count -eq 0) -and -not $script:session
+}
+
+# ---- presets ------------------------------------------------------------------------------------------------
+foreach ($name in $script:Presets.Keys) { [void]$ui.PresetList.Items.Add([pscustomobject]@{ Name = $name; Description = $script:Presets[$name] }) }
+$ui.PresetList.Add_SelectionChanged({
+  if ($script:loading -or -not $ui.PresetList.SelectedItem) { return }
+  $name = $ui.PresetList.SelectedItem.Name
+  if ($name -eq $cfg.preset) { return }
+  Set-Preset $cfg $name
+  Save-Config $cfg; Set-UiFromConfig; Set-Status "Preset: $name"
+})
+
+# ---- navigation ---------------------------------------------------------------------------------------------
+$nav = @('NavPlay', 'NavGraphics', 'NavPerf', 'NavAdvanced', 'NavLogs', 'NavUpdates', 'NavTools', 'NavPaths')
+foreach ($n in $nav) {
+  $ui[$n].Add_Checked({ $i = [array]::IndexOf($nav, $this.Name); $ui.Pages.SelectedIndex = $i; Enter-Page $i })
+}
+function Enter-Page([int]$i) {
+  switch ($i) {
+    4 { Update-SessionsList }
+    6 { Update-Tools }
+    5 { Update-UpdateTexts }
+  }
+}
+
+# ---- graphics / performance events --------------------------------------------------------------------------
+foreach ($n in 'ConsoleBox', 'OutputBox', 'AnisoBox', 'DropMipsBox', 'BudgetBox', 'FrameGenXBox', 'PresentsAheadBox', 'HeapThreadsBox', 'BakeMBBox', 'PriorityBox') {
+  $ui[$n].Add_SelectionChanged({ Read-Pages })
+}
+foreach ($n in 'SharpenSlider', 'DehazeSlider', 'KeepSlider') { $ui[$n].Add_ValueChanged({ Read-Pages }) }
+foreach ($n in 'FrameGenCheck', 'PresentsBehindCheck', 'ListPoolCheck', 'FillAheadCheck', 'CardSyncCheck', 'SmallTexCheck', 'UploadGuardCheck', 'AmbientSettleCheck', 'AsyncPresentCheck', 'HelperPrioCheck') {
+  $ui[$n].Add_Click({ Read-Pages })
+}
+
+# ---- advanced ------------------------------------------------------------------------------------------------
+function Show-Catalog {
+  $q = $ui.CatalogSearch.Text.Trim()
+  $ui.CatalogList.Items.Clear()
+  foreach ($s in $script:SwitchCatalog) {
+    if (-not $q -or $s.n -like "*$q*" -or $s.d -like "*$q*") { [void]$ui.CatalogList.Items.Add([pscustomobject]$s) }
+  }
+}
+Show-Catalog
+$ui.CatalogSearch.Add_TextChanged({ Show-Catalog })
+$ui.CatalogList.Add_MouseDoubleClick({
+  if ($ui.CatalogList.SelectedItem) {
+    $ui.OverrideKey.Text = $ui.CatalogList.SelectedItem.n
+    $e = Get-GameEnvironment $cfg; $ui.OverrideValue.Text = "$($e[$ui.CatalogList.SelectedItem.n])"; $ui.OverrideValue.Focus()
+  }
+})
+$ui.OverridesList.Add_SelectionChanged({
+  if ($ui.OverridesList.SelectedItem) { $ui.OverrideKey.Text = $ui.OverridesList.SelectedItem.Key; $ui.OverrideValue.Text = "$($cfg.advanced.overrides[$ui.OverridesList.SelectedItem.Key])" }
+})
+$ui.AddOverride.Add_Click({
+  $k = $ui.OverrideKey.Text.Trim().ToUpperInvariant()
+  if ($k -notmatch '^(VICTORY|WHIPLASH)_[A-Z0-9_]+$|^NO_COLOR$') { Show-Message 'A switch name looks like VICTORY_SOMETHING.'; return }
+  $cfg.advanced.overrides[$k] = $ui.OverrideValue.Text.Trim(); $cfg.preset = 'Custom'
+  Save-Config $cfg; Update-Overrides; Update-Env; Set-Status "Override set: $k"
+})
+$ui.RemoveOverride.Add_Click({
+  $k = $ui.OverrideKey.Text.Trim().ToUpperInvariant()
+  if ($cfg.advanced.overrides.Contains($k)) { $cfg.advanced.overrides.Remove($k); Save-Config $cfg; Update-Overrides; Update-Env; Set-Status "Override removed: $k" }
+})
+$ui.LogLevelBox.Add_SelectionChanged({ if (-not $script:loading) { $cfg.advanced.logLevel = Get-Combo $ui.LogLevelBox; Save-Config $cfg; Update-Env } })
+$ui.CopyEnv.Add_Click({ [Windows.Clipboard]::SetText($ui.EffectiveEnv.Text); Set-Status 'Copied.' })
+$ui.ExportProfile.Add_Click({
+  $d = New-Object Microsoft.Win32.SaveFileDialog; $d.Filter = 'Settings (*.json)|*.json'; $d.FileName = "victory-settings-$($cfg.preset -replace ' ', '').json"
+  if ($d.ShowDialog($window)) {
+    $copy = ConvertTo-Hashtable ($cfg | ConvertTo-Json -Depth 8 | ConvertFrom-Json); $copy.paths = [ordered]@{}   # paths are this PC's own
+    $copy | ConvertTo-Json -Depth 8 | Set-Content -LiteralPath $d.FileName -Encoding UTF8; Set-Status "Exported to $($d.FileName)"
+  }
+})
+$ui.ImportProfile.Add_Click({
+  $d = New-Object Microsoft.Win32.OpenFileDialog; $d.Filter = 'Settings (*.json)|*.json'
+  if ($d.ShowDialog($window)) {
+    try {
+      $in = ConvertTo-Hashtable (Get-Content -LiteralPath $d.FileName -Raw | ConvertFrom-Json)
+      foreach ($k in 'preset', 'graphics', 'performance', 'advanced') { if ($in.Contains($k)) { $cfg[$k] = Merge-Config (New-DefaultConfig)[$k] $in[$k] } }
+      if ($cfg.advanced.overrides -isnot [Collections.IDictionary]) { $cfg.advanced.overrides = [ordered]@{} }
+      Save-Config $cfg; Set-UiFromConfig; Set-Status "Imported $($d.FileName)"
+    } catch { Show-Message "That file could not be read: $($_.Exception.Message)" }
+  }
+})
+$ui.ResetAll.Add_Click({
+  if (Ask 'Reset every setting to the Fast preset? Paths stay.') {
+    $paths = $cfg.paths; $script:cfg = New-DefaultConfig; $cfg.paths = $paths; Save-Config $cfg; Set-UiFromConfig; Set-Status 'Reset to Fast.'
+  }
+})
+
+# ---- play ----------------------------------------------------------------------------------------------------
+$ui.PlayButton.Add_Click({
+  try {
+    $script:session = Start-Game $cfg
+    $script:sessionStart = Get-Date
+    $ui.PlayButton.IsEnabled = $false; $ui.StopButton.IsEnabled = $true
+    $ui.LiveFps.Text = '-'; $ui.LiveMs.Text = '-'; $ui.LiveVram.Text = '-'; $ui.LiveProblems.Text = ''; $ui.FpsLine.Points.Clear()
+    $ui.PlayStatus.Text = "Running ($($cfg.preset)). The first minutes are loading; fps settles after that."
+    Set-Status "Started: $($script:session.Dir)"
+    if ($cfg.ui.minimizeOnPlay) { $window.WindowState = 'Minimized' }
+  } catch { Show-Message $_.Exception.Message 'Cannot start'; Write-LauncherLog "start failed: $($_.Exception.Message)" }
+})
+$ui.StopButton.Add_Click({
+  if ($script:session -and (Ask 'Stop the game? Progress since the last save is lost.')) { try { Stop-Process -Id $script:session.Process.Id -Force } catch {} }
+})
+
+function Update-Live {
+  $s = $script:session
+  Update-Session $s
+  if ($s.Fps.Count) {
+    $ui.LiveFps.Text = '{0:0.0}' -f $s.Fps[$s.Fps.Count - 1]; $ui.LiveMs.Text = '{0:0}' -f $s.Ms[$s.Ms.Count - 1]
+    $w = [Math]::Max(10, $ui.FpsCanvas.ActualWidth); $h = [Math]::Max(10, $ui.FpsCanvas.ActualHeight)
+    $vals = @($s.Fps | Select-Object -Last 120); $max = [Math]::Max(12, ($vals | Measure-Object -Maximum).Maximum * 1.15)
+    $pts = New-Object Windows.Media.PointCollection
+    for ($i = 0; $i -lt $vals.Count; $i++) { $pts.Add((New-Object Windows.Point(($i * $w / 119), ($h - $vals[$i] / $max * $h)))) }
+    $ui.FpsLine.Points = $pts
+  }
+  if ($s.Vram) { $ui.LiveVram.Text = "$($s.Vram)" }
+  $ui.LiveTime.Text = '{0:mm\:ss}' -f ((Get-Date) - $script:sessionStart)
+  if ($s.Problems.Count) {
+    $ui.LiveProblems.Text = "Problem in the log: $($s.Problems -join ', '). If the game closed, try the Safe preset and make a report (Logs page)."
+  }
+  if ($s.Process.HasExited) {
+    $sum = Close-Session $s
+    $script:session = $null
+    $ui.StopButton.IsEnabled = $false; Update-PathProblems
+    $ui.PlayStatus.Text = "Game closed (exit $($sum.exitCode))."
+    $ui.LastSession.Text = "Median {0:0.0} fps, best {1:0.0} fps, {2} MB VRAM. {3}" -f $sum.fpsMedian, $sum.fpsBest, $sum.vramMB, $(if ($sum.problems.Count) { 'Problems: ' + ($sum.problems -join ', ') } else { 'No problems seen in the log.' })
+    if ($window.WindowState -eq 'Minimized') { $window.WindowState = 'Normal' }
+    Limit-Sessions $cfg
+  }
+}
+
+# ---- logs ----------------------------------------------------------------------------------------------------
+function Update-SessionsList {
+  $ui.SessionsList.Items.Clear()
+  foreach ($s in Get-Sessions $cfg) { [void]$ui.SessionsList.Items.Add($s) }
+  if ($ui.SessionsList.Items.Count) { $ui.SessionsList.SelectedIndex = 0 }
+}
+function Show-Log {
+  $s = $ui.SessionsList.SelectedItem
+  if (-not $s) { $ui.LogView.Text = ''; return }
+  $log = Join-Path $s.Path 'log.txt'
+  if (-not (Test-Path -LiteralPath $log)) { $ui.LogView.Text = '(no log)'; return }
+  $lines = Get-Content -LiteralPath $log -Tail 4000
+  $f = $ui.LogFilter.Text.Trim()
+  if ($f) { $lines = $lines | Where-Object { $_ -like "*$f*" } }
+  $ui.LogView.Text = ($lines -join "`r`n"); $ui.LogView.ScrollToEnd()
+}
+$ui.SessionsList.Add_SelectionChanged({ Show-Log })
+$ui.LogFilter.Add_TextChanged({ Show-Log })
+$ui.FilterErrors.Add_Click({ $ui.LogFilter.Text = 'ERROR' })
+$ui.FilterFps.Add_Click({ $ui.LogFilter.Text = 'ms/frame' })
+$ui.RefreshLogs.Add_Click({ Update-SessionsList })
+$ui.OpenLogFolder.Add_Click({ $p = if ($ui.SessionsList.SelectedItem) { $ui.SessionsList.SelectedItem.Path } else { $cfg.paths.logs }; if (Test-Path $p) { Start-Process explorer.exe $p } })
+$ui.LauncherLog.Add_Click({ $p = Join-Path $script:AppHome 'launcher.log'; if (Test-Path $p) { Start-Process notepad.exe $p } })
+$ui.MakeReport.Add_Click({
+  try {
+    $dir = if ($ui.SessionsList.SelectedItem) { $ui.SessionsList.SelectedItem.Path } else { '' }
+    $zip = New-Report $cfg $dir $ui.ReportNote.Text
+    Start-Process explorer.exe "/select,`"$zip`""
+    Set-Status "Report saved: $zip (your user name is removed from paths)."
+  } catch { Show-Message "The report could not be made: $($_.Exception.Message)" }
+})
+
+# ---- updates -------------------------------------------------------------------------------------------------
+function Update-UpdateTexts {
+  $ui.LauncherVersionText.Text = "Launcher $script:LauncherVersion"
+  $local = Get-LocalHead $cfg
+  $ui.LocalCommitText.Text = if ($local) { "Your source tree: $($local.Substring(0, 7))" } else { 'Your source tree: not a git checkout (set it on the Paths page to update the engine).' }
+  $engineDate = if ($cfg.paths.engine -and (Test-Path -LiteralPath $cfg.paths.engine)) { (Get-Item -LiteralPath $cfg.paths.engine).LastWriteTime.ToString('dd MMM yyyy HH:mm') } else { 'not found' }
+  $ui.LocalCommitText.Text += "    Engine built: $engineDate"
+}
+function Start-UpdateCheck([switch]$Quiet) {
+  $ui.RemoteCommitText.Text = 'Checking GitHub ...'
+  $c = $cfg
+  Start-Background { param($c) $h = Get-RemoteHead $c; $local = Get-LocalHead $c; @{ Head = $h; Local = $local; Changes = @(Get-RemoteChanges $c $local) } } @($c) {
+    param($r, $err)
+    if ($err) { $ui.RemoteCommitText.Text = "Could not reach GitHub: $err"; return }
+    $h = $r.Head
+    $cfg.updates.lastChecked = (Get-Date).ToString('s'); Save-Config $cfg
+    $ui.RemoteCommitText.Text = "GitHub ($($cfg.updates.branch)): $($h.Short)  $($h.Message)  ($($h.Date.ToString('dd MMM HH:mm')))"
+    $behind = $r.Local -and $r.Local -ne $h.Sha
+    $ui.ChangesView.Text = if (@($r.Changes).Count) { (@($r.Changes) | Sort-Object -Descending) -join "`r`n" } elseif ($behind) { "Newer commit available: $($h.Short) $($h.Message)" } else { 'You are up to date.' }
+    if ($behind) {
+      $n = @($r.Changes).Count
+      $ui.UpdateBannerText.Text = "Update available: $(if ($n) { "$n new commit(s), " })newest '$($h.Message)'."
+      $ui.UpdateBanner.Visibility = 'Visible'
+    } else { $ui.UpdateBanner.Visibility = 'Collapsed' }
+    Set-Status $(if ($behind) { 'An update is available (Updates page).' } else { 'Up to date.' })
+  }
+}
+$ui.CheckUpdates.Add_Click({ Start-UpdateCheck })
+$ui.UpdateBannerButton.Add_Click({ $ui.NavUpdates.IsChecked = $true })
+$ui.AutoCheckCheck.Add_Click({ $cfg.updates.autoCheck = [bool]$ui.AutoCheckCheck.IsChecked; Save-Config $cfg })
+$ui.RepoBox.Add_LostFocus({ if ($ui.RepoBox.Text -match '^[\w.-]+/[\w.-]+$') { $cfg.updates.repo = $ui.RepoBox.Text; Save-Config $cfg } })
+$ui.BranchBox.Add_LostFocus({ if ($ui.BranchBox.Text -match '^[\w./-]+$') { $cfg.updates.branch = $ui.BranchBox.Text; Save-Config $cfg } })
+$ui.ProfileBox.Add_SelectionChanged({ if (-not $script:loading) { $cfg.updates.profile = Get-Combo $ui.ProfileBox; Save-Config $cfg } })
+function Start-Build([switch]$NoPull) {
+  if ($script:session) { Show-Message 'Close the game first.'; return }
+  if (-not $cfg.paths.source -or -not $cfg.paths.engine) { Show-Message 'Set the source tree and engine paths first (Paths page).'; return }
+  $script:build = Start-EngineUpdate $cfg -NoPull:$NoPull
+  $ui.BuildLogView.Text = ''; $ui.UpdateEngine.IsEnabled = $false; $ui.BuildOnly.IsEnabled = $false; $ui.PlayButton.IsEnabled = $false
+  Set-Status 'Building the engine ...'
+}
+$ui.UpdateEngine.Add_Click({ Start-Build })
+$ui.BuildOnly.Add_Click({ Start-Build -NoPull })
+$ui.UpdateLauncher.Add_Click({ try { Show-Message (Update-LauncherFiles $cfg) } catch { Show-Message "Launcher update failed: $($_.Exception.Message)" } })
+$ui.Rollback.Add_Click({ if (Ask 'Put the previous engine back?') { Show-Message (Restore-PreviousEngine $cfg); Update-UpdateTexts } })
+function Update-BuildLog {
+  $b = $script:build
+  try {
+    $fs = [IO.File]::Open($b.Log, 'Open', 'Read', 'ReadWrite')
+    try { $null = $fs.Seek($b.Offset, 'Begin'); $t = (New-Object IO.StreamReader($fs)).ReadToEnd(); $b.Offset = $fs.Position } finally { $fs.Dispose() }
+    if ($t) { $ui.BuildLogView.AppendText($t); $ui.BuildLogView.ScrollToEnd() }
+  } catch {}
+  if ($b.Process.HasExited) {
+    $ok = $b.Process.ExitCode -eq 0
+    $script:build = $null; $ui.UpdateEngine.IsEnabled = $true; $ui.BuildOnly.IsEnabled = $true; Update-PathProblems; Update-UpdateTexts
+    Set-Status $(if ($ok) { 'Engine updated.' } else { 'The engine build failed; the installed engine was not changed.' })
+    if ($ok) { Start-UpdateCheck -Quiet }
+  }
+}
+
+# ---- tools ---------------------------------------------------------------------------------------------------
+function Update-Tools {
+  $ui.SystemView.Text = 'Checking ...'; $ui.HeavyAppsView.Text = '...'; $ui.FolderSizes.Text = 'Measuring folders ...'
+  $c = $cfg
+  Start-Background { param($c) @{
+      System = (Get-SystemReport).GetEnumerator() | ForEach-Object { '{0,-16} {1}' -f $_.Key, $_.Value }
+      Apps = Get-HeavyApps | ForEach-Object { '{0,8:N0} MB  {1}{2}' -f $_.MB, $_.Name, $(if ($_.Count -gt 1) { " ($($_.Count) processes)" }) }
+      Sizes = 'Saves {0:N2} GB    Shader cache {1:N2} GB    Session logs {2:N2} GB' -f (Get-FolderSizeGB $c.paths.data), (Get-FolderSizeGB $c.paths.cache), (Get-FolderSizeGB $c.paths.logs)
+    } } @($c) {
+    param($r, $err)
+    if ($err) { $ui.SystemView.Text = "Check failed: $err"; return }
+    $ui.SystemView.Text = (@($r.System) -join "`r`n"); $ui.HeavyAppsView.Text = (@($r.Apps) -join "`r`n"); $ui.FolderSizes.Text = $r.Sizes
+  }
+}
+$ui.RefreshSystem.Add_Click({ Update-Tools })
+$ui.BackupSaves.Add_Click({ try { $z = Backup-Saves $cfg; Start-Process explorer.exe "/select,`"$z`""; Set-Status "Saves backed up: $z" } catch { Show-Message $_.Exception.Message } })
+function Open-Folder($p) { if ($p -and (Test-Path -LiteralPath $p)) { Start-Process explorer.exe $p } else { Show-Message 'That folder is not set or does not exist.' } }
+$ui.OpenSaves.Add_Click({ Open-Folder $cfg.paths.data })
+$ui.OpenCache.Add_Click({ Open-Folder $cfg.paths.cache })
+$ui.OpenEngine.Add_Click({ Open-Folder (Split-Path $cfg.paths.engine) })
+$ui.OpenAppHome.Add_Click({ Open-Folder $script:AppHome })
+
+# ---- paths ---------------------------------------------------------------------------------------------------
+function Select-File($box, $filter) { $d = New-Object Microsoft.Win32.OpenFileDialog; $d.Filter = $filter; if ($box.Text) { try { $d.InitialDirectory = Split-Path $box.Text } catch {} }; if ($d.ShowDialog($window)) { $box.Text = $d.FileName } }
+function Select-Folder($box) { $d = New-Object System.Windows.Forms.FolderBrowserDialog; if ($box.Text) { $d.SelectedPath = $box.Text }; if ($d.ShowDialog() -eq 'OK') { $box.Text = $d.SelectedPath } }
+$ui.BrowseGame.Add_Click({ Select-File $ui.GamePath 'Game (game_*.exe)|game_*.exe|Programs (*.exe)|*.exe' })
+$ui.BrowseEngine.Add_Click({ Select-File $ui.EnginePath 'victory.exe|victory.exe|Programs (*.exe)|*.exe' })
+$ui.BrowseSource.Add_Click({ Select-Folder $ui.SourcePath })
+$ui.BrowseData.Add_Click({ Select-Folder $ui.DataPath })
+$ui.BrowseCache.Add_Click({ Select-Folder $ui.CachePath })
+$ui.BrowseLogs.Add_Click({ Select-Folder $ui.LogsPath })
+$ui.SavePaths.Add_Click({
+  $cfg.paths.game = $ui.GamePath.Text.Trim(); $cfg.paths.engine = $ui.EnginePath.Text.Trim(); $cfg.paths.source = $ui.SourcePath.Text.Trim()
+  $cfg.paths.data = $ui.DataPath.Text.Trim(); $cfg.paths.cache = $ui.CachePath.Text.Trim(); $cfg.paths.logs = $ui.LogsPath.Text.Trim()
+  $cfg.ui.keepSessions = [int](Get-Combo $ui.KeepSessionsBox); $cfg.ui.minimizeOnPlay = [bool]$ui.MinimizeCheck.IsChecked
+  Save-Config $cfg; Update-PathProblems; Update-Env; Set-Status 'Paths saved.'
+})
+$ui.DetectPaths.Add_Click({ foreach ($k in 'game', 'engine', 'data', 'cache') { $cfg.paths[$k] = '' }; Find-Paths $cfg; Set-UiFromConfig; Set-Status 'Paths found again (not saved yet: press Save paths).' })
+
+# ---- timer: live session, build log, background jobs ---------------------------------------------------------
+$timer = New-Object Windows.Threading.DispatcherTimer
+$timer.Interval = [TimeSpan]::FromMilliseconds(1000)
+$timer.Add_Tick({
+  if ($script:session) { try { Update-Live } catch { Write-LauncherLog "live: $($_.Exception.Message)" } }
+  if ($script:build) { Update-BuildLog }
+  foreach ($j in @($script:jobs)) {
+    if ($j.Handle.IsCompleted) {
+      [void]$script:jobs.Remove($j)
+      $result = $null; $err = $null
+      try { $out = $j.Ps.EndInvoke($j.Handle); $result = $out | Select-Object -Last 1; if ($j.Ps.Streams.Error.Count) { $err = "$($j.Ps.Streams.Error[0])" } } catch { $err = $_.Exception.InnerException.Message; if (-not $err) { $err = $_.Exception.Message } }
+      $j.Ps.Dispose()
+      try { & $j.Done $result $err } catch { Write-LauncherLog "job: $($_.Exception.Message)" }
+    }
+  }
+})
+
+# ---- start ---------------------------------------------------------------------------------------------------
+$ui.SideVersion.Text = "Launcher $script:LauncherVersion`nSettings: %LOCALAPPDATA%\VIctoryLauncher"
+Set-UiFromConfig
+$ui.Pages.SelectedIndex = 0
+$last = Get-Sessions $cfg | Select-Object -First 1
+if ($last) { $ui.LastSession.Text = "$($last.When): $($last.Preset), median $($last.Fps) fps. $($last.Result)" }
+$window.Add_ContentRendered({
+  if ($Snapshot) {
+    # Renders every page to a PNG in $Snapshot and closes (for the README and for checking the layout).
+    New-Item -ItemType Directory -Force $Snapshot | Out-Null
+    $ui.NavPaths.IsChecked = $true
+    for ($i = 0; $i -lt $nav.Count; $i++) {
+      $ui[$nav[$i]].IsChecked = $true
+      $window.UpdateLayout()
+      $window.Dispatcher.Invoke([Action] {}, 'ApplicationIdle')
+      $w = [int]$window.ActualWidth; $h = [int]$window.ActualHeight
+      $bmp = New-Object Windows.Media.Imaging.RenderTargetBitmap($w, $h, 96, 96, [Windows.Media.PixelFormats]::Pbgra32)
+      $bmp.Render($window.Content)
+      $enc = New-Object Windows.Media.Imaging.PngBitmapEncoder; $enc.Frames.Add([Windows.Media.Imaging.BitmapFrame]::Create($bmp))
+      $fs = [IO.File]::Create((Join-Path $Snapshot ("{0}-{1}.png" -f $i, ($nav[$i] -replace '^Nav', '').ToLower())))
+      $enc.Save($fs); $fs.Dispose()
+    }
+    $window.Close(); return
+  }
+  $timer.Start()
+  if ($cfg.updates.autoCheck -and -not $NoUpdateCheck) { Start-UpdateCheck -Quiet }
+  Update-UpdateTexts
+  Set-Status $(if (@(Test-Paths $cfg).Count) { 'Some paths are missing: see the Paths page.' } else { 'Ready.' })
+})
+$window.Add_Closing({
+  if ($script:session -and -not (Ask 'The game is still running. Close the launcher anyway? (The game keeps running.)')) { $_.Cancel = $true }
+})
+Write-LauncherLog "launcher $script:LauncherVersion started"
+[void]$window.ShowDialog()

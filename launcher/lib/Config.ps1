@@ -1,0 +1,94 @@
+# Settings: %LOCALAPPDATA%\VIctoryLauncher\settings.json (never inside the repository or the game folder).
+
+$script:AppHome = Join-Path $env:LOCALAPPDATA 'VIctoryLauncher'
+$script:ConfigPath = Join-Path $script:AppHome 'settings.json'
+
+function ConvertTo-Hashtable($o) {
+  if ($null -eq $o) { return $null }
+  if ($o -is [System.Management.Automation.PSCustomObject]) {
+    $h = [ordered]@{}
+    foreach ($p in $o.PSObject.Properties) { $h[$p.Name] = ConvertTo-Hashtable $p.Value }
+    return $h
+  }
+  if ($o -is [System.Collections.IEnumerable] -and $o -isnot [string]) { return @($o | ForEach-Object { ConvertTo-Hashtable $_ }) }
+  $o
+}
+
+# Defaults with what was saved laid over them, so a newer launcher's new keys appear with their defaults.
+function Merge-Config($defaults, $saved) {
+  foreach ($k in @($saved.Keys)) {
+    if ($defaults.Contains($k) -and $defaults[$k] -is [System.Collections.IDictionary] -and $saved[$k] -is [System.Collections.IDictionary] -and $k -ne 'overrides') {
+      Merge-Config $defaults[$k] $saved[$k] | Out-Null
+    } else { $defaults[$k] = $saved[$k] }
+  }
+  $defaults
+}
+
+function Read-Config {
+  $d = New-DefaultConfig
+  if (Test-Path -LiteralPath $script:ConfigPath) {
+    try {
+      $saved = ConvertTo-Hashtable (Get-Content -LiteralPath $script:ConfigPath -Raw | ConvertFrom-Json)
+      if ($saved -is [System.Collections.IDictionary]) { $d = Merge-Config $d $saved }
+      if ($d.advanced.overrides -isnot [System.Collections.IDictionary]) { $d.advanced.overrides = [ordered]@{} }
+    } catch { Write-LauncherLog "settings.json could not be read, defaults used: $($_.Exception.Message)" }
+  }
+  if (-not $d.paths.engine -or -not $d.paths.game) { Find-Paths $d }
+  $d
+}
+
+function Save-Config($cfg) {
+  New-Item -ItemType Directory -Force $script:AppHome | Out-Null
+  $cfg | ConvertTo-Json -Depth 8 | Set-Content -LiteralPath $script:ConfigPath -Encoding UTF8
+}
+
+# First start: look where this repository's scripts put things, and beside the launcher.
+function Find-Paths($cfg) {
+  $repo = Split-Path $PSScriptRoot -Parent | Split-Path -Parent
+  if (-not $cfg.paths.source -and (Test-Path (Join-Path $repo 'Cargo.toml'))) { $cfg.paths.source = $repo }
+  $roots = @('C:\vi', (Join-Path $env:USERPROFILE 'code'), (Split-Path $repo -Parent)) | Where-Object { $_ -and (Test-Path $_) }
+  if (-not $cfg.paths.engine) {
+    foreach ($r in $roots) {
+      foreach ($c in @('victory-build-skin\victory.exe', 'victory-build-skin\diag\victory.exe', 'victory-build-q\victory.exe')) {
+        $p = Join-Path $r $c
+        if (Test-Path -LiteralPath $p) { $cfg.paths.engine = $p; break }
+      }
+      if ($cfg.paths.engine) { break }
+    }
+  }
+  if (-not $cfg.paths.cache) {
+    foreach ($r in $roots) { $p = Join-Path $r 'victory-cache-skin'; if (Test-Path $p) { $cfg.paths.cache = $p; break } }
+  }
+  if (-not $cfg.paths.data) {
+    foreach ($r in $roots) { foreach ($c in @('victory-data-dath', 'victory-data')) { $p = Join-Path $r $c; if (Test-Path $p) { $cfg.paths.data = $p; break } }; if ($cfg.paths.data) { break } }
+  }
+  if (-not $cfg.paths.game) {
+    # victory.toml beside the engine source names the game folder
+    foreach ($t in @((Join-Path $repo 'victory.toml')) + ($roots | ForEach-Object { Join-Path $_ 'victory\victory.toml' })) {
+      if (Test-Path -LiteralPath $t) {
+        $m = Select-String -LiteralPath $t -Pattern "^\s*game_dir\s*=\s*'(.+)'" | Select-Object -First 1
+        if ($m) {
+          $dir = $m.Matches[0].Groups[1].Value
+          $exe = Get-ChildItem -LiteralPath $dir -Filter 'game_*.exe' -File -ErrorAction SilentlyContinue | Select-Object -First 1
+          if ($exe) { $cfg.paths.game = $exe.FullName; break }
+        }
+      }
+    }
+  }
+}
+
+# What a path check says for the Play page: missing pieces, in plain words.
+function Test-Paths($cfg) {
+  $problems = @()
+  if (-not $cfg.paths.game -or -not (Test-Path -LiteralPath $cfg.paths.game)) { $problems += 'Game executable not set (Settings > Paths).' }
+  if (-not $cfg.paths.engine -or -not (Test-Path -LiteralPath $cfg.paths.engine)) { $problems += 'VIctory engine (victory.exe) not found. Build it on the Updates page or set its path.' }
+  if ($cfg.paths.cache -and -not (Test-Path -LiteralPath $cfg.paths.cache)) { $problems += 'Shader cache folder does not exist: the first start translates every shader (slow).' }
+  $problems
+}
+
+function Write-LauncherLog([string]$text) {
+  try {
+    New-Item -ItemType Directory -Force $script:AppHome | Out-Null
+    "$(Get-Date -Format 'yyyy-MM-dd HH:mm:ss')  $text" | Add-Content -LiteralPath (Join-Path $script:AppHome 'launcher.log') -Encoding UTF8
+  } catch {}
+}

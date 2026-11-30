@@ -1,0 +1,62 @@
+# VIctory Launcher
+
+A window for starting the title under VIctory on a low-end PC: measured presets, every switch explained,
+live fps while you play, a log for every session, one-click reports, and updates built from public source.
+
+![Play page](docs/play.png)
+
+**Nothing to install.** It is Windows PowerShell 5.1 and WPF, which every Windows 10/11 PC has. It is all
+readable source: no executable is shipped or downloaded, ever.
+
+## Start it
+
+Double-click **`Launch VIctory.cmd`**. On the first start it looks for your game, the engine
+(`victory.exe`), the saves and the shader cache in the usual places (`C:\vi`, `%USERPROFILE%\code`, beside
+this repository). Anything it cannot find, set on the **Paths** page.
+
+You need your own copy of the game (build 1.0.2.1, from your own console). Nothing of the game is in
+this project.
+
+## Pages
+
+| Page | What it does |
+|---|---|
+| **Play** | Presets, the Play and Stop buttons, live fps / frame time / VRAM with a graph, problems seen in the log (device lost, crashes), the last session's result, the keyboard keys. |
+| **Graphics** | Console profile, output resolution, sharpening, dehaze, texture levels / budget / keep time, frame generation. Each with what it measured. |
+| **Performance** | The CPU-side switches: frames behind the queue, frames in line, descriptor threads, upload buffer reuse, and the older measured wins. Turn the newest off (or pick **Safe**) if you see flicker or crashes. |
+| **Advanced** | Any `VICTORY_*` switch as an override (an empty value removes it), a searchable list of known switches with descriptions, the exact environment the next start uses, export / import of settings, log detail. |
+| **Logs & sessions** | Every start: when, preset, median fps, result. The log with a filter (errors, fps lines), and **Make report**: a zip on your Desktop with the log's end, the settings and a system summary, your user name removed from every path. |
+| **Updates** | Checks GitHub for new commits (on start, if you want), shows what is new, pulls and **builds the engine from source** (the old one is kept as `victory-prev.exe`; **Use previous engine** puts it back), updates the launcher's own files. |
+| **Tools** | System check (RAM, GPU and driver, Windows GPU scheduling, disk, power plan), the apps using the most memory, folder sizes, save backups (zip in Documents), quick links to the folders. |
+| **Paths** | Game, engine, source tree, saves, shader cache, logs; sessions kept; minimize while playing. |
+
+## Presets
+
+| Preset | For |
+|---|---|
+| **Fast** | Recommended: every change that measured faster on an RTX 3050 Laptop 4 GB (~120 ms a frame walking). |
+| **Low VRAM** | 960x540 output, mip drop 4, 1,280 MB textures: for 4 GB cards that run out. |
+| **Quality** | 1080p output with the Fast speed settings: sharper, a little slower. |
+| **Safe** | Fast without the newest frame and thread changes: if you see flicker or crashes. |
+| **Custom** | Whatever you set on the other pages. |
+
+The numbers behind each setting are in [`laptop/docs/TRICKS.md`](../laptop/docs/TRICKS.md).
+
+## Where things go
+
+- Settings: `%LOCALAPPDATA%\VIctoryLauncher\settings.json`
+- Session logs: `%LOCALAPPDATA%\VIctoryLauncher\logs\session-<date>-<preset>\` (`log.txt`, `session.json`, `summary.json`)
+- The launcher's own log: `%LOCALAPPDATA%\VIctoryLauncher\launcher.log`
+- Engine builds: `%LOCALAPPDATA%\VIctoryLauncher\target` (cargo's build folder)
+
+## Building the engine from the launcher
+
+**Update and build engine** needs [git](https://git-scm.com), [Rust](https://rustup.rs) and the Visual Studio
+C++ build tools ("Desktop development with C++"), and the **source tree** path pointing at a git checkout of
+this repository. The first build takes 10-20 minutes and about 3 GB; later ones about a minute. If your
+source tree has local changes, the pull is skipped and what is there is built.
+
+## For developers
+
+`VIctoryLauncher.ps1 -Snapshot <folder>` renders every page to a PNG and exits (used for the pictures here).
+`-NoUpdateCheck` skips the check at start.

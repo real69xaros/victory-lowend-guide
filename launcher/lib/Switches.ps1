@@ -1,0 +1,136 @@
+# What the launcher knows about VIctory's switches: the measured base set, the presets, and a catalog with
+# plain descriptions for the Advanced page. Every number in a description comes from laptop/docs/TRICKS.md.
+
+$script:Presets = [ordered]@{
+  'Fast'     = 'Recommended. Every change that measured faster on a 4 GB laptop, 720p output.'
+  'Low VRAM' = '960x540 output, blurrier textures (mip drop 4), 1280 MB texture budget. For 4 GB cards that run out.'
+  'Quality'  = '1080p output, same speed settings as Fast. Sharper, a little slower.'
+  'Safe'     = 'Fast without the newest frame and thread changes. Try this if you see flicker or crashes.'
+  'Custom'   = 'Your own settings from the Graphics, Performance and Advanced pages.'
+}
+
+function New-DefaultConfig {
+  [ordered]@{
+    version     = 1
+    paths       = [ordered]@{ game = ''; engine = ''; source = ''; data = ''; cache = ''; logs = (Join-Path $env:LOCALAPPDATA 'VIctoryLauncher\logs') }
+    preset      = 'Fast'
+    graphics    = [ordered]@{ console = 'series-s'; output = '1280x720'; sharpen = 0.5; dehaze = 0.03; frameGen = $false; frameGenX = 2;
+                              dropMips = 2; textureBudgetMB = 1536; textureKeepS = 8; maxAniso = 0 }
+    performance = [ordered]@{ presentsBehind = $true; presentsAhead = 3; heapPassThreads = 4; listUploadPool = $true; asyncPresent = $true;
+                              helperPriority = $true; fillAheadKeep = $true; cardSyncBatch = $true; smallTextures = $true; uploadGuard = $true;
+                              ambientSettle = $true; bakeSourcesMB = 64; processPriority = 'AboveNormal' }
+    advanced    = [ordered]@{ logLevel = 'info'; overrides = [ordered]@{} }
+    updates     = [ordered]@{ autoCheck = $true; repo = 'real69xaros/victory-lowend-guide'; branch = 'main'; lastChecked = ''; profile = 'diag' }
+    ui          = [ordered]@{ minimizeOnPlay = $false; keepSessions = 30 }
+  }
+}
+
+# Applies a preset to a config (graphics + performance). 'Custom' leaves it as it is.
+function Set-Preset($cfg, [string]$name) {
+  $d = New-DefaultConfig
+  switch ($name) {
+    'Fast'     { $cfg.graphics = $d.graphics; $cfg.performance = $d.performance }
+    'Low VRAM' { $cfg.graphics = $d.graphics; $cfg.performance = $d.performance
+                 $cfg.graphics.output = '960x540'; $cfg.graphics.dropMips = 4; $cfg.graphics.textureBudgetMB = 1280 }
+    'Quality'  { $cfg.graphics = $d.graphics; $cfg.performance = $d.performance; $cfg.graphics.output = '1920x1080' }
+    'Safe'     { $cfg.graphics = $d.graphics; $cfg.performance = $d.performance
+                 $cfg.performance.presentsBehind = $false; $cfg.performance.presentsAhead = 1; $cfg.performance.heapPassThreads = 1 }
+  }
+  $cfg.preset = $name
+}
+
+# The full environment for one start, in the order it is built: the measured base set, then the pages, then
+# the user's overrides (an empty value removes a switch).
+function Get-GameEnvironment($cfg) {
+  $g = $cfg.graphics; $p = $cfg.performance
+  $e = [ordered]@{
+    VICTORY_LEVELS_ON_DEMAND = '1'; VICTORY_ASYNC_SUBMIT = '1'; VICTORY_QUEUE2 = '1'; VICTORY_INDIRECT_WINDOW = '1'
+    VICTORY_TEXTURE_NO_WAIT = '1'; VICTORY_MERGE_GAP = '64'; VICTORY_MERGE_RUNS = '4096'; VICTORY_STAGING_POOL = '0'
+    VICTORY_COPY_PLAIN = '1'; VICTORY_JOIN_PARTS = '1'; VICTORY_BACK_OWN_VIEW = '1'; VICTORY_INDIRECT_GATHER = '1'
+    VICTORY_CARD_REHASH_RUNS = '1'; VICTORY_BLEND_INT_OFF = '1'; VICTORY_BVH_NO_HIT = '1'; VICTORY_WAVE_LDS_LOOSE = '0'
+    VICTORY_AMBIENT = '1.2'; VICTORY_AMBIENT_AIR = '1.0'; VICTORY_PIPELINE_WAIT_MS = '10000'; VICTORY_BAKE_SOURCES = 'full'
+    VICTORY_RENDER_SCALE = '0.5'; VICTORY_TEXTURE_BACK = '1'
+    VICTORY_HOLD = '71B6330:1'; VICTORY_PATCH = '5AD8E60:E8DB605FFF:B800000100,5ABB240:E8FB3C61FF:B800000100'
+    VICTORY_NAN_SCRUB = '1'; VICTORY_WIDE_MERGE = '1'
+    VICTORY_WAVE_WIDE_ONLY = '369cbe906ea72764,2cc4c197ee29e291,6f225b641c5b0708,2da4beb386509b77,02384a60fda6f2d0'
+    VICTORY_WINDOW_REUSE = '1'; VICTORY_HEAP_LOCKS = '1'; VICTORY_HEAP_WORKER = '1'; VICTORY_LOOKUP_CACHE = '1'
+    VICTORY_ABSENT_ONCE = '1'; VICTORY_ABSENT_MS = '1000'; VICTORY_FILLS_PLAIN = '1'; VICTORY_CARD_CHANGED_LIST = '1'
+    VICTORY_VIEW_KNOWN = '1'; VICTORY_DIRTY_4K = '1'; VICTORY_UNWATCHED_FRAMES = '2'
+    VICTORY_TEXTURE_ROOM_PERCENT = '94'; VICTORY_TEXTURE_CATCHUP = '1'; VICTORY_TEXTURE_STAGE_MS = '180'
+    VICTORY_HEAP_PASS_MARKED = '1'
+  }
+  # Ray-traced and volumetric passes left out (their hash list lives in the source tree).
+  $rt = if ($cfg.paths.source) { Join-Path $cfg.paths.source 'scripts\rt_off_hashes.txt' } else { '' }
+  if ($rt -and (Test-Path -LiteralPath $rt)) {
+    $e.VICTORY_SKIP_PIPELINES = (Get-Content -LiteralPath $rt -Raw).Trim() + ',6f225b641c5b0708,5dc3b25986622949'
+  }
+  # Graphics page
+  $e.VICTORY_DISPLAY_MODE = $g.output
+  $e.VICTORY_TEXTURE_DROP_MIPS = "$($g.dropMips)"
+  $e.VICTORY_TEXTURE_BUDGET_MB = "$($g.textureBudgetMB)"
+  $e.VICTORY_TEXTURE_KEEP_MS = "$([int]([double]$g.textureKeepS * 1000))"
+  if ([double]$g.sharpen -gt 0) { $e.VICTORY_SHARPEN = ('{0:0.##}' -f [double]$g.sharpen).Replace(',', '.') }
+  if ([double]$g.dehaze -gt 0) { $e.VICTORY_DEHAZE = ('{0:0.###}' -f [double]$g.dehaze).Replace(',', '.') }
+  if ([int]$g.maxAniso -gt 0) { $e.VICTORY_MAX_ANISO = "$($g.maxAniso)" }
+  if ($g.frameGen) { $e.VICTORY_VI_FRAMEGEN = '1'; $e.VICTORY_VI_FRAMEGEN_X = "$($g.frameGenX)" }
+  # Performance page
+  if ($p.fillAheadKeep) { $e.VICTORY_FILL_AHEAD_KEEP = '1' }
+  if ($p.cardSyncBatch) { $e.VICTORY_CARD_SYNC_BATCH = '1'; $e.VICTORY_CARD_HASH_LEN = '1'; $e.VICTORY_CARD_HASH_WIDE = '1' }
+  if ($p.smallTextures) { $e.VICTORY_SMALL_TEXTURES = '1' }
+  if ($p.uploadGuard) { $e.VICTORY_UPLOAD_GUARD = '1' }
+  if ($p.ambientSettle) { $e.VICTORY_AMBIENT_SETTLE = '250,3' }
+  if ($p.asyncPresent) { $e.VICTORY_ASYNC_PRESENT = '1' }
+  if ($p.helperPriority) { $e.VICTORY_HELPER_PRIORITY = '1' }
+  if ($p.presentsBehind) { $e.VICTORY_PRESENT_PLANES_BEHIND = '1'; $e.VICTORY_PRESENTS_AHEAD = "$($p.presentsAhead)" }
+  if ($p.listUploadPool) { $e.VICTORY_LIST_UPLOAD_POOL = '1' }
+  if ([int]$p.heapPassThreads -gt 1) { $e.VICTORY_HEAP_PASS_THREADS = "$($p.heapPassThreads)" }
+  if ([int]$p.bakeSourcesMB -ne 64) { $e.VICTORY_BAKE_SOURCES_MB = "$($p.bakeSourcesMB)" }
+  # Paths and logging
+  if ($cfg.paths.cache) { $e.VICTORY_CACHE_DIR = $cfg.paths.cache }
+  if ($cfg.paths.data) { $e.VICTORY_DATA_DIR = $cfg.paths.data }
+  $e.VICTORY_LOG = $cfg.advanced.logLevel
+  $e.NO_COLOR = '1'
+  # Advanced overrides last
+  foreach ($k in @($cfg.advanced.overrides.Keys)) {
+    $v = "$($cfg.advanced.overrides[$k])"
+    if ($v -eq '') { $e.Remove($k) } else { $e[$k] = $v }
+  }
+  $e
+}
+
+# Switches with a plain description, for the Advanced page's reference list.
+$script:SwitchCatalog = @(
+  @{ n = 'VICTORY_DISPLAY_MODE'; d = 'The TV size the game is told about (1280x720, 1920x1080, 960x540). The game renders at half of it.' }
+  @{ n = 'VICTORY_RENDER_SCALE'; d = 'The game''s own upscaler scale. Only 0.5 is safe: 0.75 and 1.0 stop the game (tested 30 Nov).' }
+  @{ n = 'VICTORY_TEXTURE_DROP_MIPS'; d = 'Largest texture levels left out: 2 fits a 4 GB card, 4 saves ~200 MB more but is blurrier.' }
+  @{ n = 'VICTORY_TEXTURE_BUDGET_MB'; d = 'Card memory for textures. Lower budgets left surfaces missing in tests.' }
+  @{ n = 'VICTORY_TEXTURE_KEEP_MS'; d = 'How long textures that left the screen stay. 8000: walking stutters 115 -> 26.' }
+  @{ n = 'VICTORY_SHARPEN'; d = 'Contrast-adaptive sharpening of the game image, 0-1 (not the HUD).' }
+  @{ n = 'VICTORY_DEHAZE'; d = 'A black point against the milky look, 0-0.2.' }
+  @{ n = 'VICTORY_VI_FRAMEGEN'; d = 'Frames generated between the game''s own. Worth it from ~20 real fps; adds about half a frame of lag.' }
+  @{ n = 'VICTORY_VI_FRAMEGEN_X'; d = 'Frames shown per rendered frame with frame generation (2-10).' }
+  @{ n = 'VICTORY_PRESENT_PLANES_BEHIND'; d = 'Frames with the HUD go behind the queue: the game starts its next frame instead of waiting (~9% more fps).' }
+  @{ n = 'VICTORY_PRESENTS_AHEAD'; d = 'Frames allowed to wait in line (1-4). 3 measured best; 1 gave uneven pacing.' }
+  @{ n = 'VICTORY_HEAP_PASS_THREADS'; d = 'Threads that build descriptor views each frame (1-8). 4 measured best; 8 was slower.' }
+  @{ n = 'VICTORY_LIST_UPLOAD_POOL'; d = 'Upload buffers reused instead of freed each frame (~4% more fps).' }
+  @{ n = 'VICTORY_FILL_AHEAD_KEEP'; d = 'Reads of GPU results take the frame before''s instead of waiting (230 -> 138 ms a frame).' }
+  @{ n = 'VICTORY_CARD_SYNC_BATCH'; d = 'Our own card passes batched (22 -> 5-7 ms of card time a frame).' }
+  @{ n = 'VICTORY_SMALL_TEXTURES'; d = 'Small textures packed 4 KiB-aligned: no textures shown empty, ~300 MB less VRAM.' }
+  @{ n = 'VICTORY_UPLOAD_GUARD'; d = 'Late texture uploads re-checked at submission (against rainbow / confetti skin).' }
+  @{ n = 'VICTORY_AMBIENT_SETTLE'; d = 'Room light settles by the clock, not the frame count (fog cap no longer lags).' }
+  @{ n = 'VICTORY_ASYNC_PRESENT'; d = 'Presents on a thread of their own.' }
+  @{ n = 'VICTORY_HELPER_PRIORITY'; d = 'Our helper threads above normal priority.' }
+  @{ n = 'VICTORY_BAKE_SOURCES_MB'; d = 'Megabytes a skin-bake draw may upload of its own textures first (64). Higher may stop black faces in cutscenes.' }
+  @{ n = 'VICTORY_LEVELS_ON_DEMAND'; d = 'Texture levels given memory as needed. Off made fast turning much worse (167 vs 134 ms).' }
+  @{ n = 'VICTORY_MAX_ANISO'; d = 'Anisotropic filtering cap (0 = the game''s own). 4 gave no speed.' }
+  @{ n = 'VICTORY_RETIRE_LEAN'; d = 'Descriptor slots rewritten with the same object let it go at once. No gain measured.' }
+  @{ n = 'VICTORY_INPLACE'; d = 'Title memory read in place, without copies. No gain measured.' }
+  @{ n = 'VICTORY_LATE_WAIT_LISTS'; d = 'Lists in the air before a settle (256). 512/1024 gave more stutters.' }
+  @{ n = 'VICTORY_SCRATCH_SPARE_MB'; d = 'Upload scratch kept spare (128). Higher changed nothing.' }
+  @{ n = 'VICTORY_LOG'; d = 'Log detail: error, warn, info, debug.' }
+)
+
+function Get-SwitchDescription([string]$name) {
+  $hit = $script:SwitchCatalog | Where-Object { $_.n -eq $name } | Select-Object -First 1
+  if ($hit) { $hit.d } else { '' }
+}

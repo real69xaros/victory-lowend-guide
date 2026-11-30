@@ -78,6 +78,14 @@ The matched diagnostic screenshots kept the window mesh, props and lighting, wit
 - **Copy-back ~30 ms** on its own thread.
 - Cutscene scene cuts still copy 2+ GB in one frame: not solved yet.
 
+## Launcher
+
+**[`launcher/`](launcher/)**: a window with the measured presets (Fast, Low VRAM, Quality, Safe), every
+switch explained, live fps while you play, a log per session, one-click reports, and updates built from
+this repository's source. Double-click `launcher/Launch VIctory.cmd`; nothing to install.
+
+![Launcher](launcher/docs/play.png)
+
 ## Using it
 1. Build in an x64 MSVC developer shell with the Rust version in `rust-toolchain.toml`.
 
