@@ -22,6 +22,37 @@
 //! unset, `draw::State::heap_buffers` runs as it always did.
 
 use std::collections::{BTreeMap, HashMap, HashSet};
+use std::hash::{BuildHasherDefault, Hasher};
+
+/// A hasher for the pass's integer keys (slots, entries, copy addresses):
+/// one multiply. The default one (SipHash) took a good part of the pass's
+/// bookkeeping, ~48,000 slots a pass looked at again (30 Nov walking runs).
+#[derive(Default)]
+struct IntHasher(u64);
+
+impl Hasher for IntHasher {
+    fn finish(&self) -> u64 {
+        self.0
+    }
+    fn write(&mut self, bytes: &[u8]) {
+        for &b in bytes {
+            self.0 = (self.0.rotate_left(8) ^ u64::from(b)).wrapping_mul(0x9e37_79b9_7f4a_7c15);
+        }
+    }
+    fn write_u32(&mut self, n: u32) {
+        self.write_u64(u64::from(n));
+    }
+    fn write_u64(&mut self, n: u64) {
+        self.0 = (self.0 ^ n).wrapping_mul(0x9e37_79b9_7f4a_7c15).rotate_left(29);
+    }
+    fn write_usize(&mut self, n: usize) {
+        self.write_u64(n as u64);
+    }
+}
+
+type Fast = BuildHasherDefault<IntHasher>;
+type FastMap<K, V> = HashMap<K, V, Fast>;
+type FastSet<K> = HashSet<K, Fast>;
 
 /// Passes between two looks at every slot, besides those marked.
 pub(crate) const FULL_EVERY: u64 = 256;
@@ -106,7 +137,7 @@ struct Slot {
 
 struct Copy<C> {
     copy: C,
-    slots: HashSet<u32>,
+    slots: FastSet<u32>,
     from: u64,
     to: u64,
     /// A slot went: the span is worked out again from those left.
@@ -122,13 +153,17 @@ pub(crate) struct Picked<C> {
     /// plan took 1,195 ms of the 10 s profiled that way (run st-x-play,
     /// 9 ms a frame) and 262 ms in slot order (run st-y-play, 2 ms).
     slots: BTreeMap<u32, Slot>,
-    copies: HashMap<usize, Copy<C>>,
+    copies: FastMap<usize, Copy<C>>,
     /// Slots that found no host copy, with the record seen. In slot order
     /// as `slots` is.
     orphans: BTreeMap<u32, Record>,
     /// View table entry -> slots whose record named it at their last look
     /// (some may name another by now: checked when used).
-    by_entry: HashMap<u32, Vec<u32>>,
+    by_entry: FastMap<u32, Vec<u32>>,
+    /// Slot -> the entry it is listed under in `by_entry` last: a slot kept
+    /// again under the same entry is not listed again (it was, every look:
+    /// a million listings for 180,000 views by the end of a walking run).
+    listed: FastMap<u32, u32>,
     /// Table entries freed since the last pass; `None`: not known.
     forgotten: Option<Vec<u32>>,
     /// The old pass's rules, kept for the tests.
@@ -140,9 +175,10 @@ impl<C: Clone> Picked<C> {
         Picked {
             passes: 0,
             slots: BTreeMap::new(),
-            copies: HashMap::new(),
+            copies: FastMap::default(),
             orphans: BTreeMap::new(),
-            by_entry: HashMap::new(),
+            by_entry: FastMap::default(),
+            listed: FastMap::default(),
             forgotten: None,
             full,
         }
@@ -192,6 +228,11 @@ impl<C: Clone> Picked<C> {
         let mut due = changed;
         for e in forgotten {
             if let Some(slots) = self.by_entry.remove(&e) {
+                for s in &slots {
+                    if self.listed.get(s) == Some(&e) {
+                        self.listed.remove(s);
+                    }
+                }
                 // Only those whose record still names the entry.
                 due.extend(
                     slots
@@ -223,6 +264,7 @@ impl<C: Clone> Picked<C> {
         self.copies.clear();
         self.orphans.clear();
         self.by_entry.clear();
+        self.listed.clear();
     }
 
     /// What slot `slot` held is let go (it is looked at now).
@@ -250,7 +292,7 @@ impl<C: Clone> Picked<C> {
         self.slots.insert(slot, Slot { copy: key, from, to, record });
         let c = self.copies.entry(key).or_insert_with(|| Copy {
             copy: copy.clone(),
-            slots: HashSet::new(),
+            slots: FastSet::default(),
             from,
             to,
             stale: false,
@@ -273,8 +315,15 @@ impl<C: Clone> Picked<C> {
             && !self.full
         {
             // (Maybe twice: the pass's set of due slots takes it once.)
-            self.by_entry.entry(e).or_default().push(slot);
+            if self.listed.insert(slot, e) != Some(e) {
+                self.by_entry.entry(e).or_default().push(slot);
+            }
         }
+    }
+
+    /// Slots listed under table entries (with repeats): what `by_entry` holds.
+    pub(crate) fn entry_slots(&self) -> usize {
+        self.by_entry.values().map(Vec::len).sum()
     }
 
     /// The views kept.
@@ -387,6 +436,24 @@ mod tests {
         // names its old entry 105 and is not.
         assert_eq!(pass(&mut p, &heap, vec![], vec![117, 105]), vec![17]);
         // And the next pass leaves them alone again.
+        assert!(pass(&mut p, &heap, vec![], vec![]).is_empty());
+    }
+
+    /// A slot looked at again under the same entry is listed once, and is
+    /// still found when that entry is freed, also after a first freeing.
+    #[test]
+    fn a_slot_kept_again_under_its_entry_is_listed_once_and_still_found() {
+        let heap = heap(8);
+        let mut p = Picked::new(false);
+        pass(&mut p, &heap, vec![], vec![]);
+        for _ in 0..5 {
+            assert_eq!(pass(&mut p, &heap, vec![3], vec![]), vec![3]);
+        }
+        assert_eq!(p.entry_slots(), 8);
+        assert_eq!(pass(&mut p, &heap, vec![], vec![103]), vec![3]);
+        assert_eq!(p.entry_slots(), 8);
+        assert_eq!(pass(&mut p, &heap, vec![3], vec![]), vec![3]);
+        assert_eq!(pass(&mut p, &heap, vec![], vec![103]), vec![3]);
         assert!(pass(&mut p, &heap, vec![], vec![]).is_empty());
     }
 

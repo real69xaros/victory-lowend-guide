@@ -2309,6 +2309,9 @@ impl State {
     /// every 256 passes. A copy's span is worked out again only when one of
     /// its slots went. What follows the slots (the refreshes, the textures,
     /// the counts) is the other pass's, line for line.
+    #[allow(clippy::too_many_lines)]
+    // Where the marked pass's time goes, summed over 256 passes (ns; then
+    // copies and bytes refreshed).
     fn heap_buffers_marked(
         &self,
         list: &HostList,
@@ -2335,7 +2338,10 @@ impl State {
         let ranges = heaps.entry(std::ptr::from_ref(host) as usize).or_insert_with(|| Marked::new(false));
         let changed = host.buffer_changes();
         let record = |index: u32| heap.handle(index).map(crate::descriptor::record_at);
+        let t_plan = std::time::Instant::now();
         let slots = ranges.plan(changed, || host.buffer_slots(), record, crate::descriptor::record_entry);
+        SPLIT[6].fetch_add(t_plan.elapsed().as_nanos() as u64, Ordering::Relaxed);
+        let t_loop = std::time::Instant::now();
         // Whether the device was there before the pass: a view that removes
         // it is named below.
         static GONE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
@@ -2354,6 +2360,15 @@ impl State {
             let entry = crate::descriptor::record_entry(record);
             same += u64::from(ranges.record_of(index) == Some(record));
             ranges.forget(index);
+            // A slot a draw read through a table lately: counted, and with
+            // `VICTORY_HEAP_PASS_SKIP_TABLED=1` left to its draws (they make
+            // its view and copy its data), as the copied pass does.
+            if host.tabled_recently(index, frame) {
+                SPLIT[0].fetch_add(1, Ordering::Relaxed);
+                if skip_tabled() {
+                    continue;
+                }
+            }
             let Some(view) = host.mirror(index, handle, true) else {
                 continue;
             };
@@ -2390,10 +2405,15 @@ impl State {
             let key = std::sync::Arc::as_ptr(&shadow) as usize;
             ranges.keep(index, key, &shadow, address, address + len, record, entry);
         }
+        SPLIT[7].fetch_add(t_loop.elapsed().as_nanos() as u64, Ordering::Relaxed);
+        SPLIT[8].fetch_add(ranges.entry_slots() as u64, Ordering::Relaxed);
         let views = ranges.views() as u32;
+        let t_spans = std::time::Instant::now();
         // Per host copy, the span its picked views cover.
         let spans = ranges.spans();
         drop(kept);
+        SPLIT[2].fetch_add(t_spans.elapsed().as_nanos() as u64, Ordering::Relaxed);
+        let t_refresh = std::time::Instant::now();
         let bytes: u64 = spans.iter().map(|s| s.2 - s.1).sum();
         // Memory that is not write-watched is copied whole by every refresh
         // (see the other pass).
@@ -2420,6 +2440,9 @@ impl State {
             }
             shadow.refresh(list, *from, *to - *from);
         }
+        SPLIT[3].fetch_add(t_refresh.elapsed().as_nanos() as u64, Ordering::Relaxed);
+        SPLIT[4].fetch_add(spans.len() as u64, Ordering::Relaxed);
+        SPLIT[5].fetch_add(bytes, Ordering::Relaxed);
         let textures_began = std::time::Instant::now();
         if !crate::heap_worker::kick(heap) {
             Self::heap_textures(Into::List(list), heap, host);
@@ -2430,9 +2453,15 @@ impl State {
         // Every 256 passes: how many of the slots looked at held the record
         // of their last look (what a further cut could leave alone).
         static SEEN: [AtomicU64; 3] = [const { AtomicU64::new(0) }; 3];
+        // (SPLIT: see the top of the pass.)
         SEEN[1].fetch_add(slots.len() as u64, Ordering::Relaxed);
         SEEN[2].fetch_add(same, Ordering::Relaxed);
         if SEEN[0].fetch_add(1, Ordering::Relaxed) % 256 == 255 {
+            let [tb, _, sp, r, n, b, pl, lo, es] = SPLIT.each_ref().map(|v| v.swap(0, Ordering::Relaxed));
+            tracing::info!(
+                "the marked pass, ms a pass over its last 256: plan {:.1}, slot loop {:.1}, spans {:.1}, refreshes {:.1} ({:.0} copies, {:.1} MB a pass); {:.0} slots under table entries; {:.0} slots a pass read through tables lately (VICTORY_HEAP_PASS_SKIP_TABLED={})",
+                pl as f64 / 256e6, lo as f64 / 256e6, sp as f64 / 256e6, r as f64 / 256e6, n as f64 / 256.0, b as f64 / 256.0 / 1048576.0, es as f64 / 256.0, tb as f64 / 256.0, u8::from(skip_tabled())
+            );
             tracing::info!(
                 "the marked pass over the heap's buffer views (VICTORY_HEAP_PASS_MARKED), its last 256 passes: {} slots looked at, {} of them held the record seen at their last look; {} views kept now",
                 SEEN[1].swap(0, Ordering::Relaxed),
@@ -5445,4 +5474,17 @@ mod tests {
         // No thread along an axis: nothing runs.
         assert_eq!(dispatch_dimensions([0, 1, 1], [64, 1, 1], 0x20), None);
     }
+}
+
+/// Where the marked heap pass's time goes, summed over 256 passes (ns):
+/// [0] slots tables read lately, [2] spans, [3] refreshes, [4] copies and [5] bytes refreshed, [6] plan,
+/// [7] the slot loop, [8] slots listed under table entries. (30 Nov, timed per
+/// slot once: of a ~60 ms loop, views made ~31 ms, host copies found ~7.)
+static SPLIT: [AtomicU64; 9] = [const { AtomicU64::new(0) }; 9];
+
+/// `VICTORY_HEAP_PASS_SKIP_TABLED=1`: the marked heap pass leaves slots draws
+/// read through tables lately to those draws (off unless set).
+fn skip_tabled() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| std::env::var_os("VICTORY_HEAP_PASS_SKIP_TABLED").is_some_and(|v| v == "1"))
 }
