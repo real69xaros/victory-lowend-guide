@@ -1288,18 +1288,19 @@ fn create() -> windows::core::Result<Host> {
                 );
             }
         }
-        let mut device: Option<ID3D12Device> = None;
         // Diagnostics: the software adapter, on which a shader's wild access
         // is an access violation in this process (a crash report with the
         // address and instruction) instead of a GPU fault and driver reset.
-        if cfg!(feature = "diagnostics") && std::env::var_os("VICTORY_D3D12_WARP").is_some() {
-            let adapter = warp_adapter()?;
-            D3D12CreateDevice(&adapter, D3D_FEATURE_LEVEL_12_0, &mut device)?;
+        // The device comes from the DirectX 12 runtime beside the executable
+        // when there is one (`crate::agility`).
+        let device = if cfg!(feature = "diagnostics") && std::env::var_os("VICTORY_D3D12_WARP").is_some() {
+            let adapter: windows::core::IUnknown = warp_adapter()?.cast()?;
+            let device = crate::agility::create_device(Some(&adapter), D3D_FEATURE_LEVEL_12_0)?;
             tracing::info!("host device on the software adapter (WARP)");
+            device
         } else {
-            D3D12CreateDevice(None, D3D_FEATURE_LEVEL_12_0, &mut device)?;
-        }
-        let device = device.ok_or_else(windows::core::Error::empty)?;
+            crate::agility::create_device(None, D3D_FEATURE_LEVEL_12_0)?
+        };
         // `VICTORY_D3D12_BACKGROUND=0`: the runtime's background work (the
         // driver compiling shaders again on the "D3D Background Thread"s,
         // for minutes after pipelines were made or loaded) is switched off.

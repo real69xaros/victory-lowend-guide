@@ -11,24 +11,6 @@ mod translate;
 
 use std::path::PathBuf;
 
-/// The DirectX 12 Agility SDK: with a `D3D12Core.dll` of this version (or
-/// newer) in `D3D12\` beside the executable, Windows runs that runtime
-/// instead of its own. Windows 10's own runtime refuses the title's root
-/// signatures that index views and samplers straight from the heap (flags
-/// 0xc00, "Unsupported bit-flag set"): their pipelines were not made and the
-/// title stopped at frame 72 (RTX 5070, Windows 10 22H2, 30 Nov). Without the
-/// folder, nothing changes. Exported by `build.rs`.
-#[cfg(windows)]
-#[unsafe(no_mangle)]
-#[used]
-pub static D3D12SDKVersion: u32 = 620;
-
-/// Where [`D3D12SDKVersion`]'s runtime is, from the executable's folder.
-#[cfg(windows)]
-#[unsafe(no_mangle)]
-#[used]
-pub static D3D12SDKPath: &[u8; 9] = b".\\D3D12\\\0";
-
 use anyhow::Result;
 use clap::{Parser, Subcommand, ValueEnum};
 

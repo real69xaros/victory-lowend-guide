@@ -36,6 +36,8 @@ pub mod device;
 #[cfg(windows)]
 mod drvwatch;
 #[cfg(windows)]
+mod agility;
+#[cfg(windows)]
 mod fpsbox;
 #[cfg(windows)]
 mod framegen;

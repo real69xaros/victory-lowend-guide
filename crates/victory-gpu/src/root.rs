@@ -10,7 +10,7 @@ use std::ffi::{CStr, c_void};
 use std::sync::OnceLock;
 
 use crate::object::{
-    self, E_INVALIDARG, E_NOTIMPL, HRESULT, Iid, Object, ROOT_SIGNATURE, Table, This, guid,
+    self, E_INVALIDARG, E_NOTIMPL, HRESULT, Iid, Object, ROOT_SIGNATURE, S_OK, Table, This, guid,
 };
 use crate::resource::PAGEABLE_IIDS;
 
@@ -102,6 +102,12 @@ pub extern "system" fn serialize(
     let Some(&desc) = (unsafe { desc.as_ref() }) else {
         return E_INVALIDARG;
     };
+    // A device from the DirectX 12 runtime beside the executable: its
+    // serializer (`crate::agility`), as a versioned description.
+    #[cfg(windows)]
+    if let Some(hr) = serialize_with_agility(&VersionedDesc { version, desc: without_console_flags(desc) }, blob, error) {
+        return hr;
+    }
     static FUNCTION: OnceLock<Option<usize>> = OnceLock::new();
     let Some(address) = host_export(&FUNCTION, c"D3D12SerializeRootSignature") else {
         tracing::warn!("no host d3d12.dll to serialize root signatures");
@@ -137,8 +143,35 @@ pub extern "system" fn serialize_versioned(
         desc: without_console_flags(desc.desc),
         ..desc
     };
+    #[cfg(windows)]
+    if let Some(hr) = serialize_with_agility(&desc, blob, error) {
+        return hr;
+    }
     // SAFETY: the export has this signature; it takes what the title passed.
     unsafe { std::mem::transmute::<usize, SerializeVersioned>(address)(&desc, blob, error) }
+}
+
+/// With a device from the DirectX 12 runtime beside the executable
+/// (`crate::agility`): `desc` serialized by that runtime, whose blobs that
+/// device reads; `None` with Windows' own runtime.
+#[cfg(windows)]
+fn serialize_with_agility(desc: &VersionedDesc, blob: *mut *mut c_void, error: *mut *mut c_void) -> Option<HRESULT> {
+    let config = crate::agility::configuration()?;
+    // SAFETY: `VersionedDesc` is laid out as D3D12_VERSIONED_ROOT_SIGNATURE_DESC
+    // (a version, then a description that starts with the same fields; the
+    // parameters it points at are the title's own, as for the export). The
+    // out pointers are the title's interface pointers, as Option<ID3DBlob> is.
+    let result = unsafe {
+        config.SerializeVersionedRootSignature(
+            std::ptr::from_ref(desc).cast(),
+            blob.cast(),
+            (!error.is_null()).then_some(error.cast()),
+        )
+    };
+    Some(match result {
+        Ok(()) => S_OK,
+        Err(e) => e.code().0,
+    })
 }
 
 type Deserialize =
@@ -156,6 +189,21 @@ pub extern "system" fn create_deserializer(
 ) -> HRESULT {
     if blob.is_null() || out.is_null() {
         return E_INVALIDARG;
+    }
+    // A device from the DirectX 12 runtime beside the executable: its
+    // deserializer reads the blobs its serializer made (`crate::agility`);
+    // the interface the title asks for is asked of it.
+    #[cfg(windows)]
+    if let Some(config) = crate::agility::configuration() {
+        // SAFETY: the title passes `size` bytes and an interface id and out pointer.
+        let made = unsafe { config.CreateVersionedRootSignatureDeserializer::<windows::core::IUnknown>(blob.cast(), size) };
+        if let Ok(object) = made {
+            // SAFETY: a plain QueryInterface with the title's id and out pointer.
+            let hr = unsafe { windows::core::Interface::query(&object, iid.cast(), out.cast()) }.0;
+            if hr == S_OK {
+                return hr;
+            }
+        }
     }
     static FUNCTION: OnceLock<Option<usize>> = OnceLock::new();
     let Some(address) = host_export(&FUNCTION, c"D3D12CreateRootSignatureDeserializer") else {

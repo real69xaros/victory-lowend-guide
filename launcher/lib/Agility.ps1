@@ -3,9 +3,7 @@
 # the heap ("Unsupported bit-flag set"): the pipelines were not made and the game stopped at its first frames.
 # The engine asks Windows for this runtime (D3D12SDKVersion 620 in apps/victory/src/main.rs); with the file
 # here, Windows uses it instead of its own. It comes from Microsoft's NuGet package and is used only if it
-# carries Microsoft's valid signature. An engine that asks for it does not start without it, on Windows 11 too
-# ("The D3D12 SDK version configuration of the host exe is invalid", 0x887E0003): it is made sure of before
-# every start and pre-build (Confirm-Agility).
+# carries Microsoft's valid signature. It is made sure of before every start and pre-build (Confirm-Agility).
 $script:AgilityVersion = '1.620.2'
 
 function Install-Agility([string]$engineDir) {
@@ -43,8 +41,13 @@ function Test-EngineWantsAgility([string]$engine) {
   $text.Contains("D3D12SDKVersion`0")
 }
 
-# Before a start or a pre-build: an engine that asks for the runtime gets it (fetched once, ~40 s).
+# Before a start or a pre-build (fetched once, ~40 s):
+# - an engine built on 30 Nov evening exports D3D12SDKVersion and does not start without the runtime: it gets it
+#   on every Windows;
+# - a later engine uses the runtime when it is there and Windows' own otherwise (crates/victory-gpu/src/agility.rs):
+#   it gets it on Windows 10, whose own runtime the game's shaders need more than; Windows 11's own serves.
 function Confirm-Agility([string]$engine) {
-  if (-not (Test-EngineWantsAgility $engine)) { return 'not asked for by this engine' }
+  if (-not $engine -or -not (Test-Path -LiteralPath $engine)) { return 'no engine' }
+  if (-not (Test-EngineWantsAgility $engine) -and [Environment]::OSVersion.Version.Build -ge 22000) { return "Windows 11: Windows' own is used" }
   Install-Agility (Split-Path $engine)
 }

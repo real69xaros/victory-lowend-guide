@@ -2,6 +2,11 @@
 
 Newest first. The launcher shows the entries newer than your version when an update is out.
 
+## 1.4.4 (30 Nov 2026)
+- Engine: Microsoft's DirectX 12 runtime is now used only when its file is there (and Windows' own otherwise),
+  so a missing file can no longer stop the game. Windows 11 keeps its own DirectX; Windows 10 gets Microsoft's
+  newer one fetched before PLAY. Press **Update and build engine** once.
+
 ## 1.4.3 (30 Nov 2026)
 - IMPORTANT fix: an engine built from today's source would not start on any Windows without Microsoft's DirectX 12
   runtime beside it ("The D3D12 SDK version configuration of the host exe is invalid"), and the launcher fetched it

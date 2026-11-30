@@ -1148,7 +1148,12 @@ fn root_signature(
     unsafe {
         let mut blob: Option<ID3DBlob> = None;
         let mut error: Option<ID3DBlob> = None;
-        if let Err(e) = D3D12SerializeVersionedRootSignature(&desc, &mut blob, Some(&mut error)) {
+        // The runtime that made the device serializes (`crate::agility`).
+        let serialized = match crate::agility::configuration() {
+            Some(config) => config.SerializeVersionedRootSignature(&desc, &mut blob, Some(&mut error)),
+            None => D3D12SerializeVersionedRootSignature(&desc, &mut blob, Some(&mut error)),
+        };
+        if let Err(e) = serialized {
             if let Some(error) = error {
                 let text = std::slice::from_raw_parts(
                     error.GetBufferPointer().cast::<u8>(),
