@@ -360,7 +360,7 @@
       <!-- UPDATES -->
       <TabItem><ScrollViewer VerticalScrollBarVisibility="Auto"><StackPanel Margin="28,24,28,20" MaxWidth="900" HorizontalAlignment="Left">
         <TextBlock Text="Updates" Style="{StaticResource H1}"/>
-        <TextBlock Text="Everything is built from public source. The launcher never downloads an executable." Style="{StaticResource Sub}" Margin="0,0,0,18"/>
+        <TextBlock Text="Everything is built from public source. The only file fetched is Microsoft's own DirectX 12 runtime, on Windows 10, checked for Microsoft's signature." Style="{StaticResource Sub}" Margin="0,0,0,18"/>
         <Border Style="{StaticResource Card}"><StackPanel>
           <TextBlock Text="Status" Style="{StaticResource H2}"/>
           <TextBlock x:Name="LauncherVersionText" Style="{StaticResource Sub}"/>
@@ -374,7 +374,8 @@
             <Button x:Name="UpdateEngine" Style="{StaticResource Primary}" Content="Update and build engine"/>
             <Button x:Name="BuildOnly" Content="Build without pulling"/>
             <Button x:Name="UpdateLauncher" Content="Update launcher files"/>
-            <Button x:Name="Rollback" Content="Use previous engine" Margin="0"/>
+            <Button x:Name="Rollback" Content="Use previous engine"/>
+            <Button x:Name="Uninstall" Content="Uninstall launcher" Margin="0"/>
           </WrapPanel>
           <CheckBox x:Name="AutoCheckCheck" Content="Check for updates when the launcher starts" Margin="0,14,0,0"/>
           <CheckBox x:Name="AutoLauncherCheck" Content="Install new launcher versions automatically (new presets and optimizations)"/>

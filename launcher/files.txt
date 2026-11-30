@@ -16,4 +16,6 @@ lib/System.ps1
 lib/Build-Engine.ps1
 lib/Setup-PC.ps1
 lib/Prebuild-Shaders.ps1
+lib/Agility.ps1
+lib/Uninstall.ps1
 data/rt_off_hashes.txt

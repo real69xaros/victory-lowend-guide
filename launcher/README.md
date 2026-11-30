@@ -21,7 +21,9 @@ the text files you can read in [this folder](.). Run the same line again to upda
 Downloaded the repository as a zip instead? Double-click **`Install.cmd`** in this folder (same result), or
 **`Launch VIctory.cmd`** to run it from where it is without installing.
 
-**Uninstall:** delete `%LOCALAPPDATA%\VIctoryLauncher` and the two shortcuts.
+**Uninstall:** Start Menu > "Uninstall VIctory Launcher", or the **Uninstall launcher** button on the Updates page.
+It removes the shortcuts and `%LOCALAPPDATA%\VIctoryLauncher`. Never delete `powershell.exe`: it is part of Windows
+(the shortcuts start the launcher with it).
 
 ### First start
 
@@ -37,7 +39,8 @@ Downloaded the repository as a zip instead? Double-click **`Install.cmd`** in th
 4. **Play** page: keep the **Auto** preset (it picks settings for your graphics card, CPU and RAM) and press **PLAY**.
 
 **Nothing to install.** It is Windows PowerShell 5.1 and WPF, which every Windows 10/11 PC has. It is all
-readable source: no executable is shipped or downloaded, ever.
+readable source: no executable is shipped. The one file it fetches is Microsoft's own DirectX 12 runtime
+(`D3D12Core.dll` from Microsoft's NuGet package, on Windows 10 only, used only with Microsoft's valid signature).
 
 ## Session reports
 

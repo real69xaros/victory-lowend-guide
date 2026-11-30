@@ -451,6 +451,10 @@ $ui.GetSource.Add_Click({
 })
 $ui.BuildOnly.Add_Click({ Start-Build -NoPull })
 $ui.UpdateLauncher.Add_Click({ try { Show-Message (Update-LauncherFiles $cfg) } catch { Show-Message "Launcher update failed: $($_.Exception.Message)" } })
+$ui.Uninstall.Add_Click({
+  if ($script:session) { Show-Message 'Close the game first.'; return }
+  Start-Process -FilePath 'powershell.exe' -ArgumentList @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', ('"{0}"' -f (Join-Path $PSScriptRoot 'lib\Uninstall.ps1'))) -WorkingDirectory $env:TEMP
+})
 $ui.Rollback.Add_Click({ if (Ask 'Put the previous engine back?') { Show-Message (Restore-PreviousEngine $cfg); Update-UpdateTexts } })
 function Update-BuildLog {
   $b = $script:build

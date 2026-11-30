@@ -60,7 +60,7 @@ if (Test-Path (Join-Path $source '.git')) {
 }
 
 Step '5/5  Engine (the first build takes 10-20 minutes)'
-& (Join-Path $PSScriptRoot 'Build-Engine.ps1') -Source $source -Engine $engine -BuildProfile diag -Branch $Branch -NoPull | Out-Host
+& (Join-Path $PSScriptRoot 'Build-Engine.ps1') -Source $source -Engine $engine -BuildProfile release -Branch $Branch -NoPull | Out-Host
 if (-not (Test-Path $engine)) { Fail 'The engine build failed: scroll up for the first error.' }
 
 Write-Host ''

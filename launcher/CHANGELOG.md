@@ -2,6 +2,16 @@
 
 Newest first. The launcher shows the entries newer than your version when an update is out.
 
+## 1.4.0 (30 Nov 2026)
+- Windows 10 fixed: the game stopped at its first frames there, because Windows 10's own DirectX 12 does not know
+  a feature the game's shaders use. The engine now asks for Microsoft's newer DirectX 12 runtime (the Agility SDK),
+  and on Windows 10 the engine build fetches it from Microsoft's package (only used with Microsoft's signature).
+  Windows 10 players: press **Update and build engine**, then **Pre-build shaders**. The first world load after
+  that is slow once while the graphics driver compiles its pipelines again.
+- Uninstall: a Start Menu entry ("Uninstall VIctory Launcher", after reinstalling) and an **Uninstall launcher**
+  button on the Updates page. Never delete powershell.exe: it is part of Windows.
+- Set up my PC builds the faster release engine too.
+
 ## 1.3.9 (30 Nov 2026)
 - About 10% more fps: the engine is now built without the diagnostics feature, whose timers cost a tenth of each
   frame (walking 120-126 ms vs 133-141 ms on an RTX 3050 laptop). Press **Update and build engine** once, then

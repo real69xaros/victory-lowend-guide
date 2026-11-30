@@ -66,6 +66,13 @@ foreach ($lnk in @((Join-Path ([Environment]::GetFolderPath('Desktop')) 'VIctory
   $s.WindowStyle = 7
   $s.Save()
 }
+# An uninstall entry in the Start Menu (a visible window that asks first).
+$u = $shell.CreateShortcut((Join-Path ([Environment]::GetFolderPath('Programs')) 'Uninstall VIctory Launcher.lnk'))
+$u.TargetPath = $ps
+$u.Arguments = "-NoProfile -ExecutionPolicy Bypass -File `"$(Join-Path $dest 'lib\Uninstall.ps1')`""
+$u.WorkingDirectory = $env:TEMP
+$u.Description = 'Uninstall the VIctory Launcher'
+$u.Save()
 Write-Host ''
 Write-Host '  Done. "VIctory Launcher" is on your Desktop and in the Start Menu.' -ForegroundColor Green
 Write-Host '  First start: check the Paths page (your game, the engine, saves).' -ForegroundColor Gray
