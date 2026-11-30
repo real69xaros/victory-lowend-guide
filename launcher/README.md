@@ -31,7 +31,7 @@ Downloaded the repository as a zip instead? Double-click **`Install.cmd`** in th
    Studio C++ build tools through Windows' installer if they are missing (Windows asks for approval once),
    gets the source and builds the engine, in a window of its own: about 10 GB and 20-40 minutes. Nothing
    prebuilt is downloaded; the engine is compiled on your PC.
-3. **Play** page: press **Pre-build shaders** once (30-60 minutes, in a window of its own). It translates every
+3. **Play** page: press **Pre-build shaders** once (about 5-15 minutes, in a window of its own). It translates every
    shader into the cache first, so your first sessions do not stall. Needed again only after an engine update
    that changes the shader translator.
 4. **Play** page: keep the **Auto** preset (it picks settings for your graphics card, CPU and RAM) and press **PLAY**.

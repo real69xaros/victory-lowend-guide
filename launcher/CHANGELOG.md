@@ -2,6 +2,12 @@
 
 Newest first. The launcher shows the entries newer than your version when an update is out.
 
+## 1.3.6 (30 Nov 2026)
+- Pre-build shaders fixed. Until now it only checked the shaders and kept nothing, and the engine's own
+  warm-up filed what it made under a key the game never looked up. Now the warm-up opens the graphics card
+  as the game does and writes every shader into the game's cache. Press **Update and build engine** once
+  (Updates page), then **Pre-build shaders** again.
+
 ## 1.3.5 (30 Nov 2026)
 - A shader cache folder the game cannot write to (for example inside Program Files, without administrator
   rights) is never saved, so every session translated shaders again and stuttered. The launcher now checks,

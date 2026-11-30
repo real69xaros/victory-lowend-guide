@@ -114,6 +114,20 @@ fn translate_listed(c: &[u8]) -> Result<HostShader, String> {
 /// the run will have (`victory_shader::emit::translation_fingerprint`).
 pub fn warm(container: &[u8]) -> Result<bool, String> {
     let cache = CACHE.get().ok_or("no shader cache")?;
+    // The host facts a run's key holds (the widest wave, the view heap's
+    // null slot) come from the device: without it the warm-up filed every
+    // translation under a key no run asks for. The device is made here, as
+    // a run makes it, before the first key is worked out.
+    #[cfg(windows)]
+    {
+        static FACTS: std::sync::Once = std::sync::Once::new();
+        FACTS.call_once(|| {
+            if crate::host::host().is_none() {
+                tracing::warn!("no host device: the warm-up's translations may not match a run's");
+            }
+            crate::descriptor::host::probe_view_limit();
+        });
+    }
     let ran = AtomicBool::new(false);
     let translate = |c: &[u8]| {
         ran.store(true, Ordering::Relaxed);

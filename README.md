@@ -101,16 +101,19 @@ It lands on your Desktop and in the Start Menu. Details in [launcher/README.md](
    ```
 
    Build only the profiles you plan to use. The [GitHub release](https://github.com/real69xaros/victory-lowend-guide/releases/latest) also provides the Windows x64 Release executable. Extract it into the `release` subdirectory of your chosen `-FastBuildDir`.
-2. Pre-build the shader cache with the same settings used for play. Run this from the repository root and choose the `diag` or `release` executable and cache directory for your preset.
+2. Pre-build the shader cache with the same settings used for play. The launcher's **Pre-build shaders** button
+   does this with your saved settings (about 6 minutes on this laptop). By hand, set the same environment the
+   game will run with (the shader switches are part of the cache's key), then:
 
    ```powershell
    $env:VICTORY_NAN_SCRUB = '1'
    $env:VICTORY_WAVE_WIDE_ONLY = '369cbe906ea72764,2cc4c197ee29e291,6f225b641c5b0708,2da4beb386509b77,02384a60fda6f2d0'
    $env:VICTORY_CACHE_DIR = 'C:\vi\victory-cache-dath-release'
-   & 'C:\vi\victory-build-dath9\release\victory.exe' translate 'D:\Games\xbox-dump\path\to\shaders.rpf' --pipelines --jobs 10
+   & 'C:\vi\victory-build-dath9\release\victory.exe' translate 'D:\Games\xbox-dump\path\to\shaders.rpf' --warm all --jobs 10
    ```
 
-   Use `C:\vi\victory-cache-dath2` for the diagnostic profiles. The first pre-build took about 35–40 minutes on this laptop.
+   `--warm all` writes every shader into the cache; plain `translate --pipelines` only checks them and keeps
+   nothing. Engines from before 30 Nov 2026 filed warmed shaders under a key the game never asked for.
 3. Start the desired preset from the repository root.
 
    ```powershell

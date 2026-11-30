@@ -27,11 +27,14 @@ Write-Host "Shaders: $rpf"
 Write-Host "Cache  : $($cfg.paths.cache)"
 Write-Host "Threads: $jobs of $([Environment]::ProcessorCount)"
 Write-Host ''
-Write-Host 'This takes 30-60 minutes and keeps the CPU busy. You can close this window to stop; what is done is kept'
+Write-Host 'Needs the engine from launcher 1.3.6 or later (Updates page: Update and build engine), or the game will not use what this makes.' -ForegroundColor Yellow
+Write-Host 'About 6 minutes on a 12-thread laptop (25,000+ shaders), longer on fewer threads; the CPU stays busy. You can close this window to stop; what is done is kept'
 Write-Host 'and the next pre-build (or the game) carries on from there.'
 Write-Host ''
 $start = Get-Date
-& $cfg.paths.engine translate $rpf --pipelines --jobs $jobs
+# --warm all: every shader translated INTO the game's cache (plain translate only checks them and keeps nothing).
+# An engine from before launcher 1.3.6 filed them under a key the game never asks for: update it first.
+& $cfg.paths.engine translate $rpf --warm all --jobs $jobs
 $code = $LASTEXITCODE
 $mins = [int]((Get-Date) - $start).TotalMinutes
 Write-Host ''
