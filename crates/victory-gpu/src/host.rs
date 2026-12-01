@@ -11889,6 +11889,10 @@ fn window(width: u32, height: u32) -> windows::core::Result<HWND> {
         .spawn(move || {
             let made = make_window(width, height);
             let ok = made.is_ok();
+            if let Ok(h) = &made {
+                // On this thread: raw input is asked for on the window's own thread.
+                crate::window_hook::created(h.0 as usize);
+            }
             let _ = sender.send(made.map(|h| h.0 as usize));
             if ok {
                 pump();
@@ -11907,6 +11911,10 @@ extern "system" fn window_proc(
     wparam: WPARAM,
     lparam: LPARAM,
 ) -> LRESULT {
+    // The player's mouse and keys first (`crate::window_hook`: the HLE's capture).
+    if let Some(result) = crate::window_hook::message(hwnd.0 as usize, message, wparam.0, lparam.0) {
+        return LRESULT(result);
+    }
     // SAFETY: the default handling for our window.
     unsafe { DefWindowProcW(hwnd, message, wparam, lparam) }
 }

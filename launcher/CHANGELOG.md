@@ -2,6 +2,11 @@
 
 Newest first. The launcher shows the entries newer than your version when an update is out.
 
+## 1.5.6 (1 Dec 2026)
+- **Mouse fixed:** the mouse now locks and turns the camera, and F5 works. The capture watched the game's own hidden
+  window instead of the one on screen (the engine's), so it never took the mouse. The fixed engine comes by itself.
+- A second engine release on the same day is now picked up too.
+
 ## 1.5.5 (1 Dec 2026)
 - **Everything updates by itself:** the launcher (restarts into the new version), the engine (the latest release, or
   on PCs set up to build, pulled and built when its source has new commits), and the shaders (pre-built after every

@@ -52,6 +52,8 @@ mod spread;
 #[cfg(windows)]
 mod draw;
 pub mod dxgi;
+#[cfg(windows)]
+pub mod window_hook;
 pub mod fence;
 pub mod frame;
 #[cfg_attr(not(windows), allow(dead_code))]

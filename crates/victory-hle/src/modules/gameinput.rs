@@ -1432,6 +1432,13 @@ static READING: Table<25> = Table([
 ]);
 
 pub(crate) fn module() -> HleModule {
+    // The window on screen is the host's (`victory_gpu::window_hook`), not the title's: the mouse capture
+    // and F5 hear it from there too.
+    #[cfg(windows)]
+    victory_gpu::window_hook::set(
+        |hwnd| on_host_window(hwnd as _),
+        |hwnd, message, wparam, lparam| window_message(hwnd as _, message, wparam, lparam),
+    );
     HleModule {
         name: "gameinput",
         dlls: &["gameinput.dll"],
@@ -1444,7 +1451,7 @@ pub(crate) fn module() -> HleModule {
 }
 
 #[cfg(windows)]
-pub(crate) use capture::{on_window_created, window_message};
+pub(crate) use capture::{on_host_window, on_window_created, window_message};
 
 /// The mouse captured for [`Look`]: while no host pad is connected and the
 /// title's window is in front, the cursor is hidden and held inside the
@@ -1512,11 +1519,26 @@ mod capture {
 
     /// A top-level title window was created (on its thread).
     pub(crate) fn on_window_created(hwnd: HWND) {
-        if !enabled() || hwnd.is_null() {
+        if !enabled() || hwnd.is_null() || HOST_WINDOW.load(Ordering::SeqCst) {
             return;
         }
         WINDOW.store(hwnd as usize, Ordering::SeqCst);
         register(hwnd);
+    }
+
+    /// Whether the window on screen is the host's (`victory_gpu::window_hook`): the
+    /// title's own window, hidden, then never takes its place.
+    static HOST_WINDOW: AtomicBool = AtomicBool::new(false);
+
+    /// The host's window, the one on screen, was made (on its own thread).
+    pub(crate) fn on_host_window(hwnd: HWND) {
+        if !enabled() || hwnd.is_null() {
+            return;
+        }
+        HOST_WINDOW.store(true, Ordering::SeqCst);
+        WINDOW.store(hwnd as usize, Ordering::SeqCst);
+        register(hwnd);
+        tracing::info!("the mouse capture follows the host's window (the one on screen)");
     }
 
     /// Asks for the mouse's raw input on `hwnd` (`WM_INPUT`), legacy mouse
@@ -1712,7 +1734,7 @@ mod capture {
             wm::WM_ACTIVATE => {
                 // SAFETY: plain query.
                 let top_level = unsafe { wm::GetParent(hwnd).is_null() };
-                if wparam & 0xFFFF != wm::WA_INACTIVE as usize && top_level {
+                if wparam & 0xFFFF != wm::WA_INACTIVE as usize && top_level && (ours || !HOST_WINDOW.load(Ordering::SeqCst)) {
                     WINDOW.store(hwnd as usize, Ordering::SeqCst);
                     register(hwnd);
                 } else if ours {

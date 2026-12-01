@@ -155,7 +155,9 @@ function Test-EngineReleaseNewer($cfg, $rel) {
   # No engine yet (a fresh install without the build tools): the release is the way to one.
   if (-not $exe -or -not (Test-Path -LiteralPath $exe)) { return $true }
   if ($cfg.paths.source -and $exe.StartsWith($cfg.paths.source, [StringComparison]::OrdinalIgnoreCase)) { return $false }
-  if ($cfg.updates.engineRelease -eq $rel.Tag) { return $false }
+  # Installed from a release by the launcher: any other release is newer (releases follow each other within
+  # the hour). Otherwise (an engine downloaded by hand) the file's date decides.
+  if ($cfg.updates.engineRelease) { return $cfg.updates.engineRelease -ne $rel.Tag }
   (Get-Item -LiteralPath $exe).LastWriteTime -lt $rel.Published.AddHours(-1)
 }
 
