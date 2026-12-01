@@ -16,7 +16,7 @@ function New-DefaultConfig {
     paths       = [ordered]@{ game = ''; engine = ''; source = ''; data = ''; cache = ''; logs = (Join-Path $env:LOCALAPPDATA 'VIctoryLauncher\logs') }
     preset      = 'Auto'
     graphics    = [ordered]@{ console = 'series-s'; output = '1280x720'; sharpen = 0.5; dehaze = 0.03; frameGen = $false; frameGenX = 2;
-                              dropMips = 0; textureMax = 512; textureBudgetMB = 1024; textureKeepS = 8; maxAniso = 0; overlay = 'full' }
+                              dropMips = 2; textureMax = 0; textureBudgetMB = 1536; textureKeepS = 8; maxAniso = 0; overlay = 'full' }
     performance = [ordered]@{ presentsBehind = $true; presentsAhead = 2; heapPassThreads = 4; listUploadPool = $true; asyncPresent = $true;
                               helperPriority = $true; fillAheadKeep = $true; cardSyncBatch = $true; smallTextures = $true; uploadGuard = $true;
                               ambientSettle = $true; bakeSourcesMB = 512; processPriority = 'AboveNormal'; stagingPool = $false }
@@ -64,13 +64,15 @@ function Set-AutoSettings($cfg) {
   $g = $cfg.graphics; $p = $cfg.performance
   $v = $hw.VramMB
   $ram = $hw.RamGB
-  if ($v -lt 3500)               { $g.output = '960x540'; $g.textureMax = 256; $g.textureBudgetMB = 768 }   # 2-3 GB cards, integrated graphics (0)
+  if ($v -lt 3500)               { $g.output = '960x540'; $g.dropMips = 4; $g.textureBudgetMB = 1024 }   # 2-3 GB cards, integrated graphics (0)
   elseif ($v -lt 5500)           { }                                                                       # 4 GB: Fast as measured
-  elseif ($v -lt 7500)           { $g.output = '1600x900'; $g.textureMax = 1024; $g.textureBudgetMB = 2048; $g.maxAniso = 4 }
-  elseif ($v -lt 11500)          { $g.output = '1920x1080'; $g.textureMax = 1024; $g.textureBudgetMB = 3072; $g.maxAniso = 8 }
+  elseif ($v -lt 7500)           { $g.output = '1600x900'; $g.textureBudgetMB = 2048; $g.maxAniso = 4 }
+  elseif ($v -lt 11500)          { $g.output = '1920x1080'; $g.textureBudgetMB = 3072; $g.maxAniso = 8 }
   else                           { $g.output = '1920x1080'; $g.textureBudgetMB = 6144; $g.maxAniso = 16; $g.textureKeepS = 20
-                                   if ($ram -ge 24) { $g.dropMips = 1; $g.textureMax = 0 } else { $g.textureMax = 1024 } }
-  # Textures: a cap on the longest side (VICTORY_TEXTURE_MAX) in place of dropping the same levels of every
+                                   if ($ram -ge 24) { $g.dropMips = 1 } }
+  # Textures: the cap (VICTORY_TEXTURE_MAX, graphics.textureMax) is off again in 1.5.8: the picture looked darker and
+  # coarser in play (1 Dec); kept as a choice until a same-view comparison clears it. Its measurements:
+  # a cap on the longest side (VICTORY_TEXTURE_MAX) in place of dropping the same levels of every
   # texture (drop mips 2 showed a 512 texture at 128). Outdoors on the RTX 3050 4 GB laptop (1 Dec, a player's
   # save): drop mips 2 and 1.5 GB 195 ms a frame, 56 frames over 250 ms, card 4.47 of 3.37 GB; cap 512 and
   # 1 GB 146 ms, 43, 3.97 GB. Neo measured cap 1024 on an RX 6600 8 GB: 14.6 -> 17.3 fps, no more 3-10 s stalls.
@@ -105,7 +107,7 @@ function Set-Preset($cfg, [string]$name) {
     'Auto'     { $cfg.graphics = $d.graphics; $cfg.performance = $d.performance; Set-AutoSettings $cfg }
     'Fast'     { $cfg.graphics = $d.graphics; $cfg.performance = $d.performance }
     'Low VRAM' { $cfg.graphics = $d.graphics; $cfg.performance = $d.performance
-                 $cfg.graphics.output = '960x540'; $cfg.graphics.dropMips = 0; $cfg.graphics.textureMax = 512; $cfg.graphics.textureBudgetMB = 1024 }
+                 $cfg.graphics.output = '960x540'; $cfg.graphics.dropMips = 4; $cfg.graphics.textureBudgetMB = 1280 }
     'Quality'  { $cfg.graphics = $d.graphics; $cfg.performance = $d.performance; $cfg.graphics.output = '1920x1080' }
     'Safe'     { $cfg.graphics = $d.graphics; $cfg.performance = $d.performance
                  $cfg.performance.presentsBehind = $false; $cfg.performance.presentsAhead = 1; $cfg.performance.heapPassThreads = 1 }

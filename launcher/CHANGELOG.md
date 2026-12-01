@@ -2,6 +2,11 @@
 
 Newest first. The launcher shows the entries newer than your version when an update is out.
 
+## 1.5.8 (1 Dec 2026)
+- Textures back to 1.5.6's settings (drop mips 2, 1.5 GB on 4 GB cards): with 1.5.7's size cap the picture looked
+  darker and coarser in play. The fog cap and the heat haze left out stay. The cap is still a choice
+  (`VICTORY_TEXTURE_MAX=512` in the overrides) until a same-view comparison clears it.
+
 ## 1.5.7 (1 Dec 2026)
 - **Outdoors much better on 4 GB cards:** textures keep their detail up to a size cap (512 on 4 GB cards, 1024 on
   6-11 GB) instead of every texture losing two levels (a 512 texture showed at 128), with a 1 GB texture budget on
