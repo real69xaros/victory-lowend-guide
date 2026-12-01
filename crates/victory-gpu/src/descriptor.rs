@@ -213,6 +213,11 @@ pub(crate) fn sync_heaps() {
         let asking = std::time::Instant::now();
         let ranges = written.take(start as usize, looked_end);
         SYNC_PARTS[0].fetch_add(asking.elapsed().as_micros() as u64, Relaxed);
+        // With [`sync_threads`] above 1: the changed records of all the
+        // heap's pages are gathered first and made together, on that many
+        // threads, after the walk.
+        let threads = if page_at_once() { sync_threads() } else { 1 };
+        let mut due: Vec<(u32, u64)> = Vec::new();
         for (range_from, range_end) in ranges {
             let mut page = range_from & !(crate::watch::PAGE - 1);
             while page < range_end {
@@ -231,7 +236,12 @@ pub(crate) fn sync_heaps() {
                     // The page's records in one go, under one lock
                     // (`HostHeap::mirror_copied_page`); one by one below
                     // with `VICTORY_HEAP_SYNC_PAGE=0`.
-                    let slots = if page_at_once() {
+                    let slots = if threads > 1 {
+                        let walking = std::time::Instant::now();
+                        looked += host.copied_page_due(slots, (start, step), from, &page_bytes, &mut due);
+                        SYNC_PARTS[2].fetch_add(walking.elapsed().as_micros() as u64, Relaxed);
+                        0..0
+                    } else if page_at_once() {
                         let (seen, made) = host.mirror_copied_page(slots, (start, step), from, &page_bytes);
                         looked += seen;
                         mirrored += made;
@@ -259,6 +269,12 @@ pub(crate) fn sync_heaps() {
                 }
                 page += crate::watch::PAGE;
             }
+        }
+        if !due.is_empty() {
+            let making = std::time::Instant::now();
+            mirrored += due.len() as u64;
+            make_due_on(host, &due, threads);
+            SYNC_PARTS[3].fetch_add(making.elapsed().as_micros() as u64, Relaxed);
         }
     }
     drop(heaps);
@@ -498,6 +514,53 @@ pub(crate) fn sync_line(frames: f64) {
 fn page_at_once() -> bool {
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
     *ON.get_or_init(|| std::env::var_os("VICTORY_HEAP_SYNC_PAGE").is_none_or(|v| v != "0"))
+}
+
+/// `VICTORY_SYNC_THREADS` (1 to 8, 4 unless set): threads that make the host
+/// slots of the records [`sync_heaps`] found changed. `1`: one by one on the
+/// submitting thread, page by page, as before.
+///
+/// Why: making them was 11 to 13 ms a frame of the submitting thread on the
+/// laptop's walks (22,000 records a frame, about half a microsecond each),
+/// the largest single part of its pass over the view heap. `mirror` is
+/// called from many recording threads at once already (each slot under its
+/// own stripe of the `made` lock), and the pass over the heap's buffer
+/// views makes its views on `VICTORY_HEAP_PASS_THREADS` threads the same
+/// way.
+#[cfg(windows)]
+fn sync_threads() -> usize {
+    static N: std::sync::OnceLock<usize> = std::sync::OnceLock::new();
+    *N.get_or_init(|| std::env::var("VICTORY_SYNC_THREADS").ok().and_then(|v| v.trim().parse().ok()).unwrap_or(4).clamp(1, 8))
+}
+
+/// Makes `due` (title slot, handle) of `host` on up to `threads` threads,
+/// each a run of them in slot order. Under 512 records: here, in order (a
+/// thread costs more than it saves).
+#[cfg(windows)]
+fn make_due_on(host: &host::HostHeap, due: &[(u32, u64)], threads: usize) {
+    if threads <= 1 || due.len() < 512 {
+        host.make_due(due);
+        return;
+    }
+    struct Shared<'a>(&'a host::HostHeap);
+    // SAFETY: the host heap's state is behind its own locks (the stripes of
+    // `made`, `kept`, the sets); `mirror` is called from many recording
+    // threads at once already.
+    unsafe impl Sync for Shared<'_> {}
+    let shared = Shared(host);
+    let chunk = due.len().div_ceil(threads);
+    std::thread::scope(|scope| {
+        let mut parts = due.chunks(chunk);
+        let mine = parts.next();
+        for part in parts {
+            let shared = &shared;
+            scope.spawn(move || shared.0.make_due(part));
+        }
+        // The first run here, on the submitting thread.
+        if let Some(part) = mine {
+            shared.0.make_due(part);
+        }
+    });
 }
 
 /// Title descriptor slots in a changed byte range that have host counterparts.

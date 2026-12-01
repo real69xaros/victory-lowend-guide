@@ -26,7 +26,9 @@ function New-DefaultConfig {
                               # After each play: a report (PC, settings, fps, the log's last lines; no user name, no
                               # paths of yours) to the developer's Discord channel, to find what to optimize next.
                               sendReports = $true; reportNoticeShown = $false; reportId = ''; pendingSince = '' }
-    reports     = [ordered]@{ webhook = 'https://discord.com/api/webhooks/1577048863687049266/AHgmgIA3uXduxjyF0lVS2yvDeVYlkyXZFeg_yHvjdXgvDtPkJv3OpsC8qnJ_1PSeDaT0' }
+    # Reports go to a relay (a Cloudflare Worker, launcher/relay) that holds the Discord webhook as its secret:
+    # a webhook in public code is deleted by Discord and open to anyone. Empty: not set up, reports wait (2 days).
+    reports     = [ordered]@{ relay = 'https://reports.xis-hosting.com/report' }
   }
 }
 

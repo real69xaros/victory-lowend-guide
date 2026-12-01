@@ -2233,7 +2233,7 @@ fn card_budget() -> bool {
 #[cfg(feature = "diagnostics")]
 fn timing() -> bool {
     static ON: OnceLock<bool> = OnceLock::new();
-    *ON.get_or_init(|| std::env::var_os("VICTORY_GPU_TIMING").is_some())
+    *ON.get_or_init(|| std::env::var_os("VICTORY_GPU_TIMING").is_some_and(|v| v != "0"))
 }
 
 /// Names a host object for the device-removed report, which names the
@@ -3148,6 +3148,22 @@ struct CardRange {
     at: u32,
     /// Whether the card compares it; else every piece is fetched.
     compared: bool,
+    /// Picked by [`crate::lazy_compare`]: compared and stored (mode 2), and
+    /// what is found tells it which pieces were written lately.
+    lazy: bool,
+}
+
+impl CardPlan {
+    /// [`crate::lazy_compare`] is told, once, which of its pieces the
+    /// compare found written (`differs`: the compare's results).
+    fn lazy_found(&self, differs: &[u32]) {
+        if self.lazy_told.swap(true, Ordering::Relaxed) {
+            return;
+        }
+        for r in self.ranges.iter().filter(|r| r.lazy && r.compared) {
+            crate::lazy_compare::found(&r.shadow, &r.span, |p| differs.get((r.at + p) as usize).is_none_or(|&d| d != 0));
+        }
+    }
 }
 
 /// What a submission does for copies in the card's memory.
@@ -3173,6 +3189,8 @@ struct CardPlan {
     /// The `CardInflight::landed` its [`CARD_FETCH`] was told: which of its
     /// tickets got a slot ([`inflight_gets_slot`]).
     inflight_landed: u32,
+    /// Whether [`CardPlan::lazy_found`] ran.
+    lazy_told: std::sync::atomic::AtomicBool,
 }
 
 /// One piece of submission-time work, in recorded order.
@@ -3337,7 +3355,7 @@ pub(crate) fn late() -> bool {
 fn late_stage() -> u8 {
     static STAGE: OnceLock<u8> = OnceLock::new();
     *STAGE.get_or_init(|| {
-        if std::env::var_os("VICTORY_GPU_TIMING").is_some() {
+        if std::env::var_os("VICTORY_GPU_TIMING").is_some_and(|v| v != "0") {
             return 0;
         }
         match std::env::var("VICTORY_LATE_WAIT").as_deref() {
@@ -6164,6 +6182,12 @@ impl Host {
                             };
                             // The same pieces in fewer passes (`rehash_runs`).
                             let runs = if rehash_runs() { crate::shadow::joined_piece_runs(runs) } else { runs };
+                            // Pending pieces keep their hashes (`lazy_compare`).
+                            let runs = if crate::lazy_compare::on(w.shadow) && !whole.iter().any(|s| Arc::ptr_eq(s, w.shadow)) {
+                                crate::lazy_compare::hold_back(w.shadow, runs)
+                            } else {
+                                runs
+                            };
                             CARD_PASSES[0].fetch_add(runs.len() as u64, Ordering::Relaxed);
                             CARD_PASSES[1].fetch_add(runs.iter().map(|r| u64::from(r.pieces)).sum::<u64>(), Ordering::Relaxed);
                             for run in runs {
@@ -6220,6 +6244,7 @@ impl Host {
             sent_as,
             inflight: false,
             inflight_landed: 0,
+            lazy_told: std::sync::atomic::AtomicBool::new(false),
         };
         // Each byte once, as the copy-back joins the declared ranges. The
         // results go behind those of plans still in the air.
@@ -6235,10 +6260,28 @@ impl Host {
                 }
             }
             let twin = shadow.card_sides().is_some_and(|(_, before, _)| before.is_some());
+            let lazy_copy = twin && crate::lazy_compare::on(shadow);
+            let start = shadow.span().0 as usize;
             for (from, to) in spans {
                 let Some(span) = shadow.card_span(from, to) else {
                     continue;
                 };
+                if lazy_copy {
+                    // Only what `lazy_compare` picks; the rest is left pending.
+                    for (i0, i1) in crate::lazy_compare::select(shadow, &span) {
+                        let (lo, hi) = (shadow.card_piece(&span, i0).0, shadow.card_piece(&span, i1 - 1).1);
+                        if lo >= hi {
+                            continue;
+                        }
+                        let span = shadow.card_run(lo, hi);
+                        let compared = u64::from(at + span.pieces) * 4 <= work.differs.2;
+                        plan.ranges.push(CardRange { shadow: shadow.clone(), declared: (start + lo, start + hi), span, at, compared, lazy: true });
+                        if compared {
+                            at += span.pieces;
+                        }
+                    }
+                    continue;
+                }
                 let compared = twin && u64::from(at + span.pieces) * 4 <= work.differs.2;
                 plan.ranges.push(CardRange {
                     shadow: shadow.clone(),
@@ -6246,11 +6289,44 @@ impl Host {
                     span,
                     at,
                     compared,
+                    lazy: false,
                 });
                 if compared {
                     at += span.pieces;
                 }
             }
+        }
+        // `lazy_compare`: the pieces forced by a send and the sweep's next
+        // ones, of the copies declared or sent up here.
+        if crate::lazy_compare::min().is_some() {
+            let mut copies: Vec<&std::sync::Arc<crate::shadow::Shadow>> = Vec::new();
+            for shadow in declared.iter().map(|d| &d.0).chain(plan._synced.iter()) {
+                if crate::lazy_compare::on(shadow)
+                    && shadow.card_sides().is_some_and(|(_, before, _)| before.is_some())
+                    && !copies.iter().any(|s| Arc::ptr_eq(s, shadow))
+                {
+                    copies.push(shadow);
+                }
+            }
+            let mut swept = Vec::new();
+            for shadow in copies {
+                let start = shadow.span().0 as usize;
+                for span in crate::lazy_compare::sweep(shadow) {
+                    let compared = u64::from(at + span.pieces) * 4 <= work.differs.2;
+                    swept.push(CardRange {
+                        shadow: shadow.clone(),
+                        declared: (start + span.from as usize, start + span.to as usize),
+                        span,
+                        at,
+                        compared,
+                        lazy: true,
+                    });
+                    if compared {
+                        at += span.pieces;
+                    }
+                }
+            }
+            plan.ranges.extend(swept);
         }
         work.taken = at;
         if plan.ranges.iter().any(|r| r.compared) {
@@ -6286,7 +6362,9 @@ impl Host {
                             continue;
                         };
                         let hashed = r.shadow.card_hashed().unwrap_or(size) as u32;
-                        let constants = [r.span.first, r.span.skew, hashed, r.span.pieces, r.at * 4, if flown { 2 } else { 1 }];
+                        // (`lazy_compare`'s keep what they find: a piece left
+                        // out keeps its old hashes, one compared takes new ones.)
+                        let constants = [r.span.first, r.span.skew, hashed, r.span.pieces, r.at * 4, if flown || r.lazy { 2 } else { 1 }];
                         list.SetComputeRoot32BitConstants(0, 6, constants.as_ptr().cast(), 0);
                         list.SetComputeRootShaderResourceView(1, r.shadow.buffer.GetGPUVirtualAddress());
                         list.SetComputeRootUnorderedAccessView(2, before.GetGPUVirtualAddress());
@@ -6453,6 +6531,7 @@ impl Host {
             let differs = unsafe { std::slice::from_raw_parts(differs as *const u32, dwords) };
             let mut seen = std::collections::HashSet::new();
             for &(number, plan) in plans {
+                plan.lazy_found(differs);
                 let mut flags: Vec<(usize, u32, bool)> = plan
                     .ranges
                     .iter()
@@ -6729,6 +6808,7 @@ impl Host {
                 if !plan.inflight || plan.ranges.iter().any(|r| !r.compared) {
                     return false;
                 }
+                plan.lazy_found(differs);
                 // Pieces (copy, number) the compare flagged, with their ticket.
                 let mut tickets: std::collections::HashMap<(usize, u32), u32> = std::collections::HashMap::new();
                 let mut flags: Vec<(usize, u32, bool)> = Vec::new();
@@ -7001,6 +7081,7 @@ impl Host {
         // SAFETY: the mapping of the results, which the compare (it has
         // run) wrote.
         let differs = unsafe { std::slice::from_raw_parts(work.differs.1 as *const u32, (work.differs.2 / 4) as usize) };
+        plan.lazy_found(differs);
         // The pieces to fetch: the range, the offsets in its copy, and
         // where the bytes come down.
         let mut pieces: Vec<(usize, usize, usize, u64)> = Vec::new();
@@ -9733,14 +9814,14 @@ struct Batch {
     /// the heap's buffers ready adds some 4,100 copies, and searching them
     /// for every refresh of a submission was tens of millions of
     /// comparisons a frame.
-    index: std::collections::HashMap<usize, usize>,
+    index: crate::fast::Map<usize, usize>,
     /// With [`refresh_once`], by copy (its address; the copy is held, so
     /// that the address names no other): the range of title addresses
     /// brought up to date in this submission that no step of ours has
     /// written since.
-    current: std::collections::HashMap<usize, (std::sync::Arc<crate::shadow::Shadow>, usize, usize)>,
+    current: crate::fast::Map<usize, (std::sync::Arc<crate::shadow::Shadow>, usize, usize)>,
     /// Staging buffers (by address) refreshed since the last title write.
-    textures: std::collections::HashSet<usize>,
+    textures: crate::fast::Set<usize>,
     /// With [`parallel_refresh`]: textures due a check, not checked yet
     /// ([`Batch::check_textures`], before any write of ours and at every
     /// flush).
@@ -9748,7 +9829,7 @@ struct Batch {
     /// With [`near_writes`]: the title memory (address, bytes) of the
     /// staging buffers in `textures`, by the same key. A texture without
     /// an entry is checked again after any write of ours.
-    texture_spans: std::collections::HashMap<usize, (usize, usize)>,
+    texture_spans: crate::fast::Map<usize, (usize, usize)>,
 }
 
 impl Batch {
@@ -9799,7 +9880,7 @@ impl Batch {
     /// up to date. Kept: its union with what was up to date if they touch,
     /// else the larger of the two.
     fn brought(
-        current: &mut std::collections::HashMap<usize, (std::sync::Arc<crate::shadow::Shadow>, usize, usize)>,
+        current: &mut crate::fast::Map<usize, (std::sync::Arc<crate::shadow::Shadow>, usize, usize)>,
         shadow: &std::sync::Arc<crate::shadow::Shadow>,
         from: usize,
         to: usize,

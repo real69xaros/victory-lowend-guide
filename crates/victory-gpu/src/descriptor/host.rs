@@ -2552,10 +2552,42 @@ impl HostHeap {
         from: usize,
         page: &[u8],
     ) -> (u64, u64) {
+        let walking = std::time::Instant::now();
+        let mut due: Vec<(u32, u64)> = Vec::new();
+        let looked = self.copied_page_due(slots, (start, step), from, page, &mut due);
+        let making = std::time::Instant::now();
+        self.make_due(&due);
+        super::SYNC_PARTS[2].fetch_add((making - walking).as_micros() as u64, std::sync::atomic::Ordering::Relaxed);
+        super::SYNC_PARTS[3].fetch_add(making.elapsed().as_micros() as u64, std::sync::atomic::Ordering::Relaxed);
+        (looked, due.len() as u64)
+    }
+
+    /// Makes the slots [`HostHeap::copied_page_due`] found, in the order given.
+    pub(crate) fn make_due(&self, due: &[(u32, u64)]) {
+        for &(index, handle) in due {
+            #[cfg(feature = "diagnostics")]
+            MIRROR_HOW.with(|how| how.set(MIRROR_UNSET));
+            #[cfg(feature = "diagnostics")]
+            let one = std::time::Instant::now();
+            self.mirror(index, handle, false);
+            #[cfg(feature = "diagnostics")]
+            mirror_counted(one.elapsed().as_micros() as u64);
+        }
+    }
+
+    /// The walk of [`HostHeap::mirror_copied_page`] without the making: the
+    /// slots whose records changed are pushed to `due` (title slot, handle),
+    /// in slot order. Returns the records looked at.
+    pub(crate) fn copied_page_due(
+        &self,
+        slots: std::ops::Range<u64>,
+        (start, step): (u64, u64),
+        from: usize,
+        page: &[u8],
+        due: &mut Vec<(u32, u64)>,
+    ) -> u64 {
         let (frame, tables) = (crate::frame::current(), sync_tables());
         let mut looked = 0u64;
-        let mut due: Vec<(u32, u64)> = Vec::new();
-        let walking = std::time::Instant::now();
         {
             let mut copied = self.copied.lock().unwrap_or_else(|e| e.into_inner());
             if copied.is_empty() {
@@ -2593,19 +2625,7 @@ impl HostHeap {
                 due.push((index as u32, handle));
             }
         }
-        let making = std::time::Instant::now();
-        for &(index, handle) in &due {
-            #[cfg(feature = "diagnostics")]
-            MIRROR_HOW.with(|how| how.set(MIRROR_UNSET));
-            #[cfg(feature = "diagnostics")]
-            let one = std::time::Instant::now();
-            self.mirror(index, handle, false);
-            #[cfg(feature = "diagnostics")]
-            mirror_counted(one.elapsed().as_micros() as u64);
-        }
-        super::SYNC_PARTS[2].fetch_add((making - walking).as_micros() as u64, std::sync::atomic::Ordering::Relaxed);
-        super::SYNC_PARTS[3].fetch_add(making.elapsed().as_micros() as u64, std::sync::atomic::Ordering::Relaxed);
-        (looked, due.len() as u64)
+        looked
     }
 
     /// Makes host slot `index` from the record at `handle` if it is still

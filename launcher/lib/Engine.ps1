@@ -152,8 +152,12 @@ function Get-SessionStats([string]$log) {
 
 # After a play: the report zip and a summary sent to the developer's Discord channel (ui.sendReports, on by
 # default; off on the Logs page). Nothing is sent for a start that never drew a frame of the game's.
+# Where reports go: the launcher's own relay address, never one from a saved config (old configs hold a webhook
+# that Discord has deleted).
+function Get-ReportRelay { "$((New-DefaultConfig).reports.relay)" }
+
 function Send-SessionReport($cfg, [string]$sessionDir, $sum, [string]$version) {
-  $hook = "$($cfg.reports.webhook)"
+  $hook = Get-ReportRelay
   if (-not $cfg.ui.sendReports -or -not $hook) { return 'off' }
   if (-not $sum -or [int]$sum.samples -lt 3) { return 'too short' }
   $stats = Get-SessionStats (Join-Path $sessionDir 'log.txt')
@@ -185,13 +189,14 @@ function Send-SessionReport($cfg, [string]$sessionDir, $sum, [string]$version) {
     [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
     $client = New-Object System.Net.Http.HttpClient
     $client.Timeout = [TimeSpan]::FromSeconds(60)
+    # Cloudflare in front of the relay turns away requests with no User-Agent (403).
+    [void]$client.DefaultRequestHeaders.TryAddWithoutValidation('User-Agent', "VIctoryLauncher/$version (Windows; PowerShell)")
     $form = New-Object System.Net.Http.MultipartFormDataContent
-    $payload = @{ content = $content; username = 'VIctory reports'; allowed_mentions = @{ parse = @() } } | ConvertTo-Json -Depth 4 -Compress
-    $form.Add((New-Object System.Net.Http.StringContent($payload, [Text.Encoding]::UTF8, 'application/json')), 'payload_json')
+    $form.Add((New-Object System.Net.Http.StringContent($content, [Text.Encoding]::UTF8)), 'content')
     $bytes = [IO.File]::ReadAllBytes($zip)
     $file = New-Object System.Net.Http.ByteArrayContent(, $bytes)
     $file.Headers.ContentType = [System.Net.Http.Headers.MediaTypeHeaderValue]::Parse('application/zip')
-    $form.Add($file, 'files[0]', (Split-Path $zip -Leaf))
+    $form.Add($file, 'report', (Split-Path $zip -Leaf))
     $resp = $client.PostAsync($hook, $form).GetAwaiter().GetResult()
     $code = [int]$resp.StatusCode
     $client.Dispose()
@@ -205,7 +210,7 @@ function Send-SessionReport($cfg, [string]$sessionDir, $sum, [string]$version) {
 # At the launcher's start: the sessions of the last two days that ended with no report sent (the launcher was
 # closed before the game, or there was no internet) are sent now, newest first, at most three.
 function Send-PendingReports($cfg, [string]$version) {
-  if (-not $cfg.ui.sendReports -or -not $cfg.reports.webhook) { return 'off' }
+  if (-not $cfg.ui.sendReports -or -not (Get-ReportRelay)) { return 'off' }
   if (Get-Process victory -ErrorAction SilentlyContinue) { return 'game running' }
   if (-not (Test-Path -LiteralPath $cfg.paths.logs) -or -not $cfg.ui.pendingSince) { return 'none' }
   $sent = 0

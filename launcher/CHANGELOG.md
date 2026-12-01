@@ -2,6 +2,16 @@
 
 Newest first. The launcher shows the entries newer than your version when an update is out.
 
+## 1.4.8 (1 Dec 2026)
+- Session reports work again: they go through the developer's own relay (the old Discord address was switched off
+  because it was public). Reports from the last two days that could not be sent go out at the next start.
+- Engine (press **Update and build engine**):
+  - A long freeze while loading no longer ends the game: the game's own 30-second watchdog is told to stand down
+    (from trustno1 / KyleS98).
+  - Fixes a crash on Windows 10 (a debug trap left in the game, 0x80000003; from AntoninMichelq's fork).
+  - Faster on strong graphics cards: the per-frame descriptor work runs on 4 threads (about 3 ms a frame on the
+    test laptop), and buffer refreshes that found nothing written skip their walk (from Steenax6's fork).
+
 ## 1.4.7 (1 Dec 2026)
 - Less input lag: the presets queue 2 frames ahead instead of 3. Walking measured the same (119 vs 118 ms a
   frame), and what you press reaches the screen about a frame sooner.

@@ -15,8 +15,8 @@ const MAX_ENCODED_RUN: usize = 512;
 
 const ALLOWED_EXTENSIONS: &[&str] = &[
     "rs", "toml", "md", "txt", "lock", "yml", "yaml", "json", "hlsl", "hlsli", "ps1", "cmd", "sh",
-    // The launcher's window, patches kept as notes, and test-report scripts: text we wrote.
-    "xaml", "patch", "py",
+    // The launcher's window, patches kept as notes, test-report scripts and the report relay (a Worker): text we wrote.
+    "xaml", "patch", "py", "js",
 ];
 const ALLOWED_NAMES: &[&str] = &[
     ".gitignore",

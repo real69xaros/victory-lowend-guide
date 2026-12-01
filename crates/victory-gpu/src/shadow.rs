@@ -2859,9 +2859,33 @@ fn stale_pages_in(base: usize, copied: &[u64], a: usize, e: usize, written: &[(u
         .collect()
 }
 
+/// Whether every page `first..=last` (indices into `copied`) was taken
+/// whole after some asking: a refresh whose answer lists no page written
+/// then has nothing to copy ([`Shadow::copy_stale`] passes over a page
+/// taken that no entry names, and copies one never taken).
+fn all_taken(copied: &[u64], first: usize, last: usize) -> bool {
+    copied.get(first..=last).is_some_and(|pages| pages.iter().all(|&taken| taken != 0))
+}
+
 #[cfg(test)]
 mod stale_tests {
     use super::*;
+
+    /// With no page written, a range has nothing to copy exactly when no
+    /// page of it is stale: every page taken whole once.
+    #[test]
+    fn a_range_with_nothing_written_is_all_taken_or_has_stale_pages() {
+        let base = 0x100;
+        let at = |page: usize| page * PAGE;
+        for copied in [[5u64, 0, 5, 5], [1, 2, 3, 4], [0, 0, 0, 0], [7, 7, 0, 7]] {
+            for first in 0..4 {
+                for last in first..4 {
+                    let stale = stale_pages_in(base, &copied, at(base + first), at(base + last) + 1, &[]);
+                    assert_eq!(all_taken(&copied, first, last), stale.is_empty(), "{copied:?} {first}..={last}");
+                }
+            }
+        }
+    }
 
     #[test]
     fn pages_never_taken_are_stale_written_or_not() {
@@ -4093,6 +4117,12 @@ impl Shadow {
         let narrow = !subs.is_empty() && crate::watch::dirty4k();
         let base = self.start as usize / PAGE;
         let mut copied = self.copied.lock().unwrap_or_else(|e| e.into_inner());
+        // Nothing written, every page taken whole once: the walk below
+        // would pass over every page (four in five answers, over ranges of
+        // 3.4 MB on average; Steenax6/VIctory-NVID 6c167e8a).
+        if written.is_empty() && all_taken(&copied, from / PAGE - base, (to - 1) / PAGE - base) {
+            return 0;
+        }
         let mut writes = written.iter().peekable();
         let mut subs = subs.iter().peekable();
         let (mut bytes, mut run): (_, Option<usize>) = (0, None);
@@ -4344,6 +4374,17 @@ impl Shadow {
     /// The offsets of piece `i` of `span` that lie in the span.
     pub(crate) fn card_piece(&self, span: &CardSpan, i: u32) -> (usize, usize) {
         card_piece_of(self.start as usize, self.len as usize, span, i)
+    }
+
+    /// The piece (as [`CardSpan::first`] counts them) that holds offset
+    /// `offset` of the copy.
+    pub(crate) fn card_piece_at(&self, offset: usize) -> u32 {
+        pieces_of(self.start as usize, offset, offset + 1).start as u32
+    }
+
+    /// The offsets piece `piece` holds of the copy.
+    pub(crate) fn card_piece_offsets(&self, piece: u32) -> (usize, usize) {
+        piece_at(self.start as usize, self.len as usize, piece as usize)
     }
 
     /// The walls trace (`crate::host::walls_trace`): a piece of `fetched`

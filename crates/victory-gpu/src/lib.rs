@@ -99,6 +99,8 @@ mod texture;
 mod watch;
 #[cfg(windows)]
 mod texback;
+#[cfg(windows)]
+mod lazy_compare;
 
 #[cfg(windows)]
 pub use host::on_failure;

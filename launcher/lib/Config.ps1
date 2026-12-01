@@ -35,6 +35,8 @@ function Read-Config {
   }
   Repair-Paths $d
   if (-not $d.paths.engine -or -not $d.paths.game -or -not $d.paths.source) { Find-Paths $d }
+  # The old webhook (deleted by Discord) leaves saved configs: reports go to the relay (Get-ReportRelay).
+  if ($d.reports -and $d.reports.Contains('webhook')) { $d.reports.Remove('webhook'); try { Save-Config $d } catch {} }
   # A random id that tells one player's reports from another's (nothing else about the PC is in it).
   if (-not $d.ui.reportId) { $d.ui.reportId = [guid]::NewGuid().ToString('N'); try { Save-Config $d } catch {} }
   # A shader cache the engine cannot write to (Program Files without administrator rights) is never filled:
