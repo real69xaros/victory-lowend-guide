@@ -180,3 +180,4 @@ Status: **kept** (in the preset or a launcher switch worth using), **opt-in** (w
 | 155 | Drop mips 3 instead of 2 on the GPU-bound laptop | not adopted | walking 116 / 116 ms vs 118 (noise); card memory 3.7 vs 4.0 GB |
 | 156 | Turning test, tonight's build (rel5) vs yesterday's (rel2), both orders | stable | new / old 134 / 115 ms, then old / new 130 / 119: the first run of a pair is the slow one; no crash, no frame over 250 ms in any |
 | 157 | `VICTORY_MESH_ONE_DIM=0` | added | the black shore fix can be turned off (mesh records keep y and z, cut to one) |
+| 158 | `VICTORY_HEAP_PASS_THREADS=6` vs 4 on the current build | no gain | heap pass slot loop 26.1 vs 27.0 ms (the rest of the pass is in slot order); 4 stays |
