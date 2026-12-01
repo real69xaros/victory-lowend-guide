@@ -95,7 +95,7 @@ function Get-PerformanceTips($cfg) {
     }
   } catch {}
   try {
-    if ([int]$cfg.graphics.dropMips -le 1 -and (Get-HardwareInfo).VramMB -lt 11500) {
+    if ([int]$cfg.graphics.dropMips -le 1 -and -not [int]$cfg.graphics.textureMax -and (Get-HardwareInfo).VramMB -lt 11500) {
       $tips += 'Texture detail is high (drop mips ' + $cfg.graphics.dropMips + ') for this graphics card: 2 or more streams far less while you move (an 8 GB card went from 2 to 10 fps).'
     }
   } catch {}

@@ -2,6 +2,15 @@
 
 Newest first. The launcher shows the entries newer than your version when an update is out.
 
+## 1.5.7 (1 Dec 2026)
+- **Outdoors much better on 4 GB cards:** textures keep their detail up to a size cap (512 on 4 GB cards, 1024 on
+  6-11 GB) instead of every texture losing two levels (a 512 texture showed at 128), with a 1 GB texture budget on
+  4 GB cards. Outdoors on an RTX 3050 4 GB laptop: 5.1 -> 6.8 fps, fewer stutters (56 -> 43 over 250 ms), 0.5 GB
+  less card memory (going outside had crashed the game at 1.2 GB over the card's budget).
+- **Less milky picture:** the ray-marched fog is held to the room's light (Dathinel's fix, measured on the same
+  laptop), at no cost; the heat-haze pass that smeared behind characters is left out (as cold-project-vi does).
+- Needs the new engine, which comes by itself.
+
 ## 1.5.6 (1 Dec 2026)
 - **Mouse fixed:** the mouse now locks and turns the camera, and F5 works. The capture watched the game's own hidden
   window instead of the one on screen (the engine's), so it never took the mouse. The fixed engine comes by itself.

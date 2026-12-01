@@ -16,7 +16,7 @@ function New-DefaultConfig {
     paths       = [ordered]@{ game = ''; engine = ''; source = ''; data = ''; cache = ''; logs = (Join-Path $env:LOCALAPPDATA 'VIctoryLauncher\logs') }
     preset      = 'Auto'
     graphics    = [ordered]@{ console = 'series-s'; output = '1280x720'; sharpen = 0.5; dehaze = 0.03; frameGen = $false; frameGenX = 2;
-                              dropMips = 2; textureBudgetMB = 1536; textureKeepS = 8; maxAniso = 0; overlay = 'full' }
+                              dropMips = 0; textureMax = 512; textureBudgetMB = 1024; textureKeepS = 8; maxAniso = 0; overlay = 'full' }
     performance = [ordered]@{ presentsBehind = $true; presentsAhead = 2; heapPassThreads = 4; listUploadPool = $true; asyncPresent = $true;
                               helperPriority = $true; fillAheadKeep = $true; cardSyncBatch = $true; smallTextures = $true; uploadGuard = $true;
                               ambientSettle = $true; bakeSourcesMB = 512; processPriority = 'AboveNormal'; stagingPool = $false }
@@ -64,12 +64,16 @@ function Set-AutoSettings($cfg) {
   $g = $cfg.graphics; $p = $cfg.performance
   $v = $hw.VramMB
   $ram = $hw.RamGB
-  if ($v -lt 3500)               { $g.output = '960x540'; $g.dropMips = 4; $g.textureBudgetMB = 1024 }   # 2-3 GB cards, integrated graphics (0)
+  if ($v -lt 3500)               { $g.output = '960x540'; $g.textureMax = 256; $g.textureBudgetMB = 768 }   # 2-3 GB cards, integrated graphics (0)
   elseif ($v -lt 5500)           { }                                                                       # 4 GB: Fast as measured
-  elseif ($v -lt 7500)           { $g.output = '1600x900'; $g.textureBudgetMB = 2048; $g.maxAniso = 4 }
-  elseif ($v -lt 11500)          { $g.output = '1920x1080'; $g.textureBudgetMB = 3072; $g.maxAniso = 8 }
+  elseif ($v -lt 7500)           { $g.output = '1600x900'; $g.textureMax = 1024; $g.textureBudgetMB = 2048; $g.maxAniso = 4 }
+  elseif ($v -lt 11500)          { $g.output = '1920x1080'; $g.textureMax = 1024; $g.textureBudgetMB = 3072; $g.maxAniso = 8 }
   else                           { $g.output = '1920x1080'; $g.textureBudgetMB = 6144; $g.maxAniso = 16; $g.textureKeepS = 20
-                                   if ($ram -ge 24) { $g.dropMips = 1 } }
+                                   if ($ram -ge 24) { $g.dropMips = 1; $g.textureMax = 0 } else { $g.textureMax = 1024 } }
+  # Textures: a cap on the longest side (VICTORY_TEXTURE_MAX) in place of dropping the same levels of every
+  # texture (drop mips 2 showed a 512 texture at 128). Outdoors on the RTX 3050 4 GB laptop (1 Dec, a player's
+  # save): drop mips 2 and 1.5 GB 195 ms a frame, 56 frames over 250 ms, card 4.47 of 3.37 GB; cap 512 and
+  # 1 GB 146 ms, 43, 3.97 GB. Neo measured cap 1024 on an RX 6600 8 GB: 14.6 -> 17.3 fps, no more 3-10 s stalls.
   # Textures are prepared on the CPU before the card gets them. One level more detail (drop 1) took a 12 GB
   # RTX 4070 SUPER with 48 GB RAM from 9.7 to ~12 fps (30 Nov), but an 8 GB RX 6600 with 16 GB RAM ran Auto
   # (drop 1, 1080p, 3 GB budget) at 1.4-2.5 fps, creating ~2,000 texture copies and upload buffers every frame,
@@ -101,7 +105,7 @@ function Set-Preset($cfg, [string]$name) {
     'Auto'     { $cfg.graphics = $d.graphics; $cfg.performance = $d.performance; Set-AutoSettings $cfg }
     'Fast'     { $cfg.graphics = $d.graphics; $cfg.performance = $d.performance }
     'Low VRAM' { $cfg.graphics = $d.graphics; $cfg.performance = $d.performance
-                 $cfg.graphics.output = '960x540'; $cfg.graphics.dropMips = 4; $cfg.graphics.textureBudgetMB = 1280 }
+                 $cfg.graphics.output = '960x540'; $cfg.graphics.dropMips = 0; $cfg.graphics.textureMax = 512; $cfg.graphics.textureBudgetMB = 1024 }
     'Quality'  { $cfg.graphics = $d.graphics; $cfg.performance = $d.performance; $cfg.graphics.output = '1920x1080' }
     'Safe'     { $cfg.graphics = $d.graphics; $cfg.performance = $d.performance
                  $cfg.performance.presentsBehind = $false; $cfg.performance.presentsAhead = 1; $cfg.performance.heapPassThreads = 1 }
@@ -118,7 +122,7 @@ function Get-GameEnvironment($cfg) {
     VICTORY_TEXTURE_NO_WAIT = '1'; VICTORY_MERGE_GAP = '64'; VICTORY_MERGE_RUNS = '4096'; VICTORY_STAGING_POOL = '0'
     VICTORY_COPY_PLAIN = '1'; VICTORY_JOIN_PARTS = '1'; VICTORY_BACK_OWN_VIEW = '1'; VICTORY_INDIRECT_GATHER = '1'
     VICTORY_CARD_REHASH_RUNS = '1'; VICTORY_BLEND_INT_OFF = '1'; VICTORY_BVH_NO_HIT = '1'; VICTORY_WAVE_LDS_LOOSE = '0'
-    VICTORY_AMBIENT = '1.2'; VICTORY_AMBIENT_AIR = '1.0'; VICTORY_PIPELINE_WAIT_MS = '10000'; VICTORY_BAKE_SOURCES = 'full'
+    VICTORY_AMBIENT = '1.2'; VICTORY_AMBIENT_AIR = '1.0'; VICTORY_AMBIENT_MARCH = '3'; VICTORY_PIPELINE_WAIT_MS = '10000'; VICTORY_BAKE_SOURCES = 'full'
     VICTORY_RENDER_SCALE = '0.5'; VICTORY_TEXTURE_BACK = '1'
     VICTORY_HOLD = '71B6330:1'; VICTORY_PATCH = '5AD8E60:E8DB605FFF:B800000100,5ABB240:E8FB3C61FF:B800000100'
     VICTORY_NAN_SCRUB = '1'; VICTORY_WIDE_MERGE = '1'
@@ -135,11 +139,13 @@ function Get-GameEnvironment($cfg) {
   $rt = if ($cfg.paths.source) { Join-Path $cfg.paths.source 'scripts\rt_off_hashes.txt' } else { '' }
   if (-not $rt -or -not (Test-Path -LiteralPath $rt)) { $rt = Join-Path (Split-Path $PSScriptRoot -Parent) 'data\rt_off_hashes.txt' }   # shipped with the launcher
   if ($rt -and (Test-Path -LiteralPath $rt)) {
-    $e.VICTORY_SKIP_PIPELINES = (Get-Content -LiteralPath $rt -Raw).Trim() + ',6f225b641c5b0708,5dc3b25986622949'
+    # + the water's tiled light (2) and the heat haze (731a39171b568298: smears behind characters, cold-project-vi).
+    $e.VICTORY_SKIP_PIPELINES = (Get-Content -LiteralPath $rt -Raw).Trim() + ',6f225b641c5b0708,5dc3b25986622949,731a39171b568298'
   }
   # Graphics page
   $e.VICTORY_DISPLAY_MODE = $g.output
   $e.VICTORY_TEXTURE_DROP_MIPS = "$($g.dropMips)"
+  if ([int]$g.textureMax -gt 0) { $e.VICTORY_TEXTURE_MAX = "$($g.textureMax)" }
   $e.VICTORY_TEXTURE_BUDGET_MB = "$($g.textureBudgetMB)"
   $e.VICTORY_TEXTURE_KEEP_MS = "$([int]([double]$g.textureKeepS * 1000))"
   if ([double]$g.sharpen -gt 0) { $e.VICTORY_SHARPEN = ('{0:0.##}' -f [double]$g.sharpen).Replace(',', '.') }
@@ -179,7 +185,9 @@ $script:SwitchCatalog = @(
   @{ n = 'VICTORY_DISPLAY_MODE'; d = 'The TV size the game is told about (1280x720, 1920x1080, 960x540). The game renders at half of it.' }
   @{ n = 'VICTORY_RENDER_SCALE'; d = 'The game''s own upscaler scale. Only 0.5 is safe: 0.75 and 1.0 stop the game (tested 30 Nov).' }
   @{ n = 'VICTORY_TEXTURE_DROP_MIPS'; d = 'Largest texture levels left out: 2 fits a 4 GB card, 4 saves ~200 MB more but is blurrier.' }
-  @{ n = 'VICTORY_TEXTURE_BUDGET_MB'; d = 'Card memory for textures. Lower budgets left surfaces missing in tests.' }
+  @{ n = 'VICTORY_TEXTURE_BUDGET_MB'; d = 'Card memory for textures. 1024 on a 4 GB card measured faster than 1536 outdoors (less over the card''s budget).' }
+  @{ n = 'VICTORY_TEXTURE_MAX'; d = 'Longest side a texture keeps on the card (512 on 4 GB cards, 1024 on 6-11 GB; 0: no cap). Sharper than drop mips at the same memory.' }
+  @{ n = 'VICTORY_AMBIENT_MARCH'; d = 'Caps the ray-marched fog to the room''s light (the milky veil; Dathinel, same 4 GB laptop). 0: off.' }
   @{ n = 'VICTORY_TEXTURE_KEEP_MS'; d = 'How long textures that left the screen stay. 8000: walking stutters 115 -> 26.' }
   @{ n = 'VICTORY_SHARPEN'; d = 'Contrast-adaptive sharpening of the game image, 0-1 (not the HUD).' }
   @{ n = 'VICTORY_DEHAZE'; d = 'A black point against the milky look, 0-0.2.' }
