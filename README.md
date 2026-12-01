@@ -25,7 +25,8 @@ Windows 11, Series S profile, 1280x720 output with the world drawn at half size 
 | Start (older G-line build) | ~2.8-3.1 fps | | textures missing, milky picture |
 | 28 Nov `-Fast` (`laptop-fast`) | 6.4 fps (156 ms a frame) | | rooms lit and textured |
 | 30 Nov night (`-Fast`) | ~7.1-7.3 fps (138-140 ms a frame, steady median) | 142 ms median, 26 frames over 250 ms in 5 min, worst 0.42 s | 0 textures shown empty, ~450 MB less VRAM, sharper and less milky |
-| **Now, 30 Nov morning (`-Fast`)** | **~7.6-7.9 fps while walking** (1,983-2,069 frames in 260 s vs 1,764-1,925) | **131-138 ms median, 10 frames over 250 ms** | faces in cutscenes, comparison shadow samplers fixed, presents no longer wait for the submitting thread |
+| 30 Nov morning (`-Fast`) | ~7.6-7.9 fps while walking (1,983-2,069 frames in 260 s vs 1,764-1,925) | 131-138 ms median, 10 frames over 250 ms | faces in cutscenes, comparison shadow samplers fixed, presents no longer wait for the submitting thread |
+| **Now, 1 Dec (launcher Fast / Auto, release build)** | **~8.5-8.8 fps while walking** | **113-120 ms median, 0-1 frames over 250 ms, worst ~0.2 s** | release build, fair page-mapping lock, read-back buffer pool, lighter heap pass; the card is ~95 % busy now: this laptop is GPU-bound |
 
 Frame times are the framelog's median of a steady stretch; walking is the 425-700 s window of the walking test
 ([`laptop/scripts/move-batch.ps1`](laptop/scripts/move-batch.ps1), [`walk-report.py`](laptop/scripts/walk-report.py)).
