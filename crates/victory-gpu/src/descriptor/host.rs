@@ -165,8 +165,25 @@ pub(crate) struct HostHeap {
     /// other memory there makes stale, and which to look at again when the
     /// runtime maps, unmaps or writes memory ([`remapped`]).
     placed: std::sync::Arc<Mutex<Spans>>,
+    /// The slots that may be in `placed`, a bit each (set where a slot is
+    /// noted there, under its lock; cleared where it is forgotten there; a
+    /// slot another's view made stale stays set, which says only "may"): a
+    /// write of any other view needs nothing of `placed` ([`spans_quick`]).
+    spanned: Vec<std::sync::atomic::AtomicU64>,
     /// [`NEXT_ID`]'s number for this heap ([`HostHeap::release`]).
     id: u64,
+}
+
+/// Whether a slot's write of no placed texture view leaves [`HostHeap::placed`]
+/// alone when the slot is not in it (`VICTORY_SPANS_QUICK=0`: its lock is
+/// taken for every write, as before). After AntoninMichelq/VIctory-forkAMD
+/// 153d6d8: every write went by that one lock of the heap, from the recording
+/// threads, the heap pass and the texture passes; there 30,876 slot writes a
+/// frame of 30,881 left it alone and the submitting thread's wait for the
+/// records went 3.4 -> 2.6 ms a frame, the picture the same.
+fn spans_quick() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| std::env::var_os("VICTORY_SPANS_QUICK").is_none_or(|v| v != "0"))
 }
 
 /// Diagnostics, since the last line (`crate::draw::tables_line`): the host
@@ -1267,6 +1284,9 @@ impl HostHeap {
             tabled: (0..if sampler { 0 } else { count })
                 .map(|_| std::sync::atomic::AtomicU32::new(0))
                 .collect(),
+            spanned: (0..if sampler { 0 } else { (count as usize).div_ceil(64) })
+                .map(|_| std::sync::atomic::AtomicU64::new(0))
+                .collect(),
             placed: {
                 let spans = std::sync::Arc::<Mutex<Spans>>::default();
                 if !sampler {
@@ -2149,7 +2169,14 @@ impl HostHeap {
             }
             _ => None,
         };
-        let stale = {
+        // (Under the slot's lock, as every write of it: whether it is in
+        // `spanned` changes only here.) A slot past the bits counts as in.
+        let bit = 1u64 << (index % 64);
+        let word = self.spanned.get(index as usize / 64);
+        let in_spans = word.is_none_or(|w| w.load(std::sync::atomic::Ordering::Acquire) & bit != 0);
+        let stale = if placed_view.is_none() && !in_spans && spans_quick() {
+            Vec::new()
+        } else {
             use std::sync::atomic::Ordering::Relaxed;
             let mut placed = self.placed.lock().unwrap_or_else(|e| e.into_inner());
             let span = placed_view.and_then(|(resource, start, first)| {
@@ -2160,12 +2187,18 @@ impl HostHeap {
                     SPANNED[0].fetch_min(start, Relaxed);
                     SPANNED[1].fetch_max(end, Relaxed);
                     placed.rule = stale_rule();
+                    if let Some(w) = word {
+                        w.fetch_or(bit, std::sync::atomic::Ordering::Release);
+                    }
                     let stale = placed.note(index, start, end, !seen);
                     placed.shows(index, first);
                     stale
                 }
                 None => {
                     placed.forget(index);
+                    if let Some(w) = word {
+                        w.fetch_and(!bit, std::sync::atomic::Ordering::Release);
+                    }
                     Vec::new()
                 }
             }
