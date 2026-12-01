@@ -2,6 +2,11 @@
 
 Newest first. The launcher shows the entries newer than your version when an update is out.
 
+## 1.4.9 (1 Dec 2026)
+- The launcher no longer stops at start when one of its files is missing (an update cut short, or an antivirus
+  that removed it; a player's stopped without lib\Agility.ps1): it fetches the file again by itself. The installer
+  and the self-update know every file, and the self-update replaces the main script last.
+
 ## 1.4.8 (1 Dec 2026)
 - Session reports work again: they go through the developer's own relay (the old Discord address was switched off
   because it was public). Reports from the last two days that could not be sent go out at the next start.

@@ -5,7 +5,8 @@ $script:LauncherVersion = (Get-Content -LiteralPath (Join-Path (Split-Path $PSSc
 if (-not $script:LauncherVersion) { $script:LauncherVersion = '1.2.0' }
 $script:LauncherVersion = $script:LauncherVersion.Trim()
 $script:LauncherFiles = @('VIctoryLauncher.ps1', 'Launch VIctory.cmd', 'Install.cmd', 'install.ps1', 'README.md', 'VERSION', 'CHANGELOG.md', 'files.txt', 'ui/Main.xaml',
-  'lib/Switches.ps1', 'lib/Config.ps1', 'lib/Engine.ps1', 'lib/Update.ps1', 'lib/System.ps1', 'lib/Build-Engine.ps1', 'lib/Setup-PC.ps1', 'data/rt_off_hashes.txt')
+  'lib/Switches.ps1', 'lib/Config.ps1', 'lib/Engine.ps1', 'lib/Update.ps1', 'lib/System.ps1', 'lib/Build-Engine.ps1', 'lib/Setup-PC.ps1',
+  'lib/Prebuild-Shaders.ps1', 'lib/Agility.ps1', 'lib/Uninstall.ps1', 'data/rt_off_hashes.txt')
 
 function Get-GitHubJson([string]$url) {
   [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
@@ -84,7 +85,10 @@ function Update-LauncherFiles($cfg) {
     $url = "https://raw.githubusercontent.com/$($cfg.updates.repo)/$($head.Sha)/launcher/" + ($f -replace ' ', '%20')
     Invoke-WebRequest -Uri $url -OutFile $dest -UseBasicParsing -Headers @{ 'User-Agent' = 'VIctoryLauncher' } -TimeoutSec 30
   }
-  foreach ($f in $script:LauncherFiles) {
+  # The main script last: a copy cut short (a file in use, an antivirus) leaves the old main script with
+  # what it knows, never a new one that loads a helper that is not there.
+  foreach ($f in @($script:LauncherFiles | Where-Object { $_ -ne 'VIctoryLauncher.ps1' }) + @('VIctoryLauncher.ps1')) {
+    if (-not (Test-Path -LiteralPath (Join-Path $tmp $f))) { continue }
     $dest = Join-Path $here $f
     New-Item -ItemType Directory -Force (Split-Path $dest) | Out-Null
     Copy-Item -LiteralPath (Join-Path $tmp $f) -Destination $dest -Force

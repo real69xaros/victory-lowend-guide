@@ -17,12 +17,28 @@ trap {
   exit 1
 }
 
+# A launcher file missing (an update cut short, an antivirus that took one away: a player's launcher stopped at
+# start without lib\Agility.ps1) is fetched again from the launcher's repository before anything loads it.
+foreach ($f in 'lib/Switches.ps1', 'lib/Config.ps1', 'lib/Engine.ps1', 'lib/Update.ps1', 'lib/System.ps1', 'lib/Agility.ps1', 'lib/Build-Engine.ps1',
+               'lib/Setup-PC.ps1', 'lib/Prebuild-Shaders.ps1', 'lib/Uninstall.ps1', 'ui/Main.xaml') {
+  $p = Join-Path $PSScriptRoot $f
+  if (Test-Path -LiteralPath $p) { continue }
+  try {
+    [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
+    New-Item -ItemType Directory -Force (Split-Path $p) | Out-Null
+    Invoke-WebRequest -Uri "https://raw.githubusercontent.com/real69xaros/victory-lowend-guide/main/launcher/$f" -OutFile $p -UseBasicParsing `
+      -Headers @{ 'User-Agent' = 'VIctoryLauncher' } -TimeoutSec 30
+  } catch {}
+}
 . (Join-Path $PSScriptRoot 'lib\Switches.ps1')
 . (Join-Path $PSScriptRoot 'lib\Config.ps1')
 . (Join-Path $PSScriptRoot 'lib\Engine.ps1')
 . (Join-Path $PSScriptRoot 'lib\Update.ps1')
 . (Join-Path $PSScriptRoot 'lib\System.ps1')
-. (Join-Path $PSScriptRoot 'lib\Agility.ps1')
+# The DirectX 12 runtime helper: without it the launcher still runs (the engine falls back to Windows' own
+# runtime); it only cannot fetch the newer one.
+if (Test-Path -LiteralPath (Join-Path $PSScriptRoot 'lib\Agility.ps1')) { . (Join-Path $PSScriptRoot 'lib\Agility.ps1') }
+else { function Confirm-Agility([string]$engine) { "helper missing (lib\Agility.ps1): Windows' own DirectX 12 runtime is used" } }
 
 # ---- window -------------------------------------------------------------------------------------------------
 $xamlText = Get-Content -LiteralPath (Join-Path $PSScriptRoot 'ui\Main.xaml') -Raw
