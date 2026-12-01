@@ -140,6 +140,7 @@ function Update-Overrides {
 function Update-PathProblems {
   $pp = @(Test-Paths $cfg)
   $ui.PathProblems.Text = ($pp -join "`n")
+  try { $ui.PerfTips.Text = (@(Get-PerformanceTips $cfg) | ForEach-Object { "Tip: $_" }) -join "`n" } catch {}
   $ui.SetupPCPlay.Visibility = if (-not $cfg.paths.engine -or -not (Test-Path -LiteralPath $cfg.paths.engine)) { 'Visible' } else { 'Collapsed' }
   $ui.PlayButton.IsEnabled = ($pp.Count -eq 0) -and -not $script:session
 }

@@ -165,6 +165,7 @@
                 <Button x:Name="StopButton" Content="Stop the game" Margin="0,10,0,0" IsEnabled="False"/>
                 <TextBlock x:Name="PlayStatus" Style="{StaticResource Hint}" Margin="0,12,0,0" Text="Ready."/>
                 <TextBlock x:Name="PathProblems" Foreground="{StaticResource Bad}" TextWrapping="Wrap" FontSize="12"/>
+                <TextBlock x:Name="PerfTips" Foreground="#E0B050" TextWrapping="Wrap" FontSize="12" Margin="0,6,0,0"/>
                 <Button x:Name="SetupPCPlay" Content="Set up my PC (builds the engine)" Margin="0,10,0,0" Visibility="Collapsed"/>
                 <Button x:Name="PrebuildShadersPlay" Content="Pre-build shaders (once, about 5-15 min)" Margin="0,10,0,0" ToolTip="Translates every shader into the cache before you play, so the first sessions do not stall"/>
               </StackPanel>

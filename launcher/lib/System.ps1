@@ -55,3 +55,25 @@ function Backup-Saves($cfg) {
   Compress-Archive -Path (Join-Path $cfg.paths.data '*') -DestinationPath $zip -Force
   $zip
 }
+
+# Free speed the PC leaves on the table, said on the Play page: what the players' reports showed again and again
+# (hardware-accelerated GPU scheduling on, the Balanced power plan, frame generation at under 30 fps). Read once.
+function Get-PerformanceTips($cfg) {
+  if ($null -eq $script:PerfTipsCache) {
+    $t = @()
+    try {
+      $hags = (Get-ItemProperty 'HKLM:\SYSTEM\CurrentControlSet\Control\GraphicsDrivers' -Name HwSchMode -ErrorAction Stop).HwSchMode
+      if ($hags -eq 2) { $t += 'Turn off "Hardware-accelerated GPU scheduling" (Windows Settings > Display > Graphics): it measured slower with VIctory.' }
+    } catch {}
+    try {
+      $plan = (powercfg /getactivescheme) -replace '^.*\((.*)\).*$', '$1'
+      if ($plan -match 'Balanced|Ausgewogen|Equilibrado|Utbalansert|Équilibré|Bilanciato|Zrównoważony|Сбалансированная|Dengeli|Ισορροπημένο') {
+        $t += "Power plan is ""$plan"": pick High performance (or Best performance under Settings > System > Power), and keep a laptop plugged in."
+      }
+    } catch {}
+    $script:PerfTipsCache = $t
+  }
+  $tips = @($script:PerfTipsCache)
+  if ($cfg.graphics.frameGen) { $tips += 'Frame generation is on: at under about 30 real fps it adds lag and odd frames without making the game faster (Graphics page).' }
+  $tips
+}

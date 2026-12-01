@@ -2,6 +2,12 @@
 
 Newest first. The launcher shows the entries newer than your version when an update is out.
 
+## 1.4.6 (1 Dec 2026)
+- The Play page points out free speed your PC leaves on the table: hardware-accelerated GPU scheduling on, the
+  Balanced power plan, or frame generation on (the players' reports showed these again and again).
+- Engine (Update and build engine): the black shore is fixed, the per-frame heap pass does less work for slots that
+  did not change, and slot writes skip a lock they do not need.
+
 ## 1.4.5 (1 Dec 2026)
 - Engine (press **Update and build engine**, then **Pre-build shaders**):
   - No more start crash when a torrent client or antivirus holds a game file open (from cold-project-vi).
