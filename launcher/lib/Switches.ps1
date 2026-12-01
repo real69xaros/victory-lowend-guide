@@ -19,7 +19,7 @@ function New-DefaultConfig {
                               dropMips = 2; textureBudgetMB = 1536; textureKeepS = 8; maxAniso = 0; overlay = 'full' }
     performance = [ordered]@{ presentsBehind = $true; presentsAhead = 2; heapPassThreads = 4; listUploadPool = $true; asyncPresent = $true;
                               helperPriority = $true; fillAheadKeep = $true; cardSyncBatch = $true; smallTextures = $true; uploadGuard = $true;
-                              ambientSettle = $true; bakeSourcesMB = 512; processPriority = 'AboveNormal' }
+                              ambientSettle = $true; bakeSourcesMB = 512; processPriority = 'AboveNormal'; stagingPool = $false }
     advanced    = [ordered]@{ logLevel = 'info'; overrides = [ordered]@{} }
     updates     = [ordered]@{ autoCheck = $true; autoInstallLauncher = $true; repo = 'real69xaros/victory-lowend-guide'; branch = 'main'; lastChecked = ''; profile = 'release'; releaseMoved = $false }
     ui          = [ordered]@{ minimizeOnPlay = $false; keepSessions = 30; lastSeenVersion = ''
@@ -62,18 +62,28 @@ function Set-AutoSettings($cfg) {
   $hw = Get-HardwareInfo
   $g = $cfg.graphics; $p = $cfg.performance
   $v = $hw.VramMB
-  if ($v -gt 0 -and $v -lt 3500) { $g.output = '960x540'; $g.dropMips = 4; $g.textureBudgetMB = 1024 }   # 2-3 GB cards, integrated graphics
+  $ram = $hw.RamGB
+  if ($v -lt 3500)               { $g.output = '960x540'; $g.dropMips = 4; $g.textureBudgetMB = 1024 }   # 2-3 GB cards, integrated graphics (0)
   elseif ($v -lt 5500)           { }                                                                       # 4 GB: Fast as measured
-  elseif ($v -lt 7500)           { $g.output = '1600x900'; $g.dropMips = 1; $g.textureBudgetMB = 2048; $g.maxAniso = 4 }
-  elseif ($v -lt 11500)          { $g.output = '1920x1080'; $g.dropMips = 1; $g.textureBudgetMB = 3072; $g.maxAniso = 8 }
-  else                           { $g.output = '1920x1080'; $g.dropMips = 1; $g.textureBudgetMB = 6144; $g.maxAniso = 16; $g.textureKeepS = 20 }
-  # Textures are prepared on the CPU before the card gets them: full detail (drop 0) cost a 12 GB RTX 4070 SUPER
-  # 5-15 ms a frame; one level dropped took it from 9.7 to ~12 fps (player report, 30 Nov). So 1 from 6 GB up.
+  elseif ($v -lt 7500)           { $g.output = '1600x900'; $g.textureBudgetMB = 2048; $g.maxAniso = 4 }
+  elseif ($v -lt 11500)          { $g.output = '1920x1080'; $g.textureBudgetMB = 3072; $g.maxAniso = 8 }
+  else                           { $g.output = '1920x1080'; $g.textureBudgetMB = 6144; $g.maxAniso = 16; $g.textureKeepS = 20
+                                   if ($ram -ge 24) { $g.dropMips = 1 } }
+  # Textures are prepared on the CPU before the card gets them. One level more detail (drop 1) took a 12 GB
+  # RTX 4070 SUPER with 48 GB RAM from 9.7 to ~12 fps (30 Nov), but an 8 GB RX 6600 with 16 GB RAM ran Auto
+  # (drop 1, 1080p, 3 GB budget) at 1.4-2.5 fps, creating ~2,000 texture copies and upload buffers every frame,
+  # and ~10 fps at drop 4 (player reports, 1 Dec). Drop 1 only for 12 GB+ cards with 24 GB+ RAM; drop 2 (the
+  # measured Fast default) otherwise.
   $t = $hw.Threads
   $p.heapPassThreads = if ($t -le 6) { 1 } elseif ($t -le 8) { 2 } elseif ($t -le 16) { 4 } else { 6 }
   if ($t -le 6) { $p.presentsAhead = 1 }
   # Under 16 GB of RAM: the game alone keeps 6-7 GB resident, so textures leave sooner and bakes upload less.
   if ($hw.RamGB -gt 0 -and $hw.RamGB -lt 15) { $g.textureKeepS = [Math]::Min([int]$g.textureKeepS, 4); $p.bakeSourcesMB = 256 }
+  # Under 24 GB RAM: at most 2 GB of textures (the RX 6600 above had 2.4 GB of its 16 GB free at a 3 GB budget).
+  if ($hw.RamGB -gt 0 -and $hw.RamGB -lt 24) { $g.textureBudgetMB = [Math]::Min([int]$g.textureBudgetMB, 2048) }
+  # 24 GB+ RAM: texture upload buffers are kept and used again (fewer long frames while textures stream in,
+  # about 0.5 GB more PC memory; laptop TRICKS 14).
+  $p.stagingPool = ($hw.RamGB -ge 24)
 }
 
 # One line on what Auto found, for the Play page.
@@ -149,6 +159,7 @@ function Get-GameEnvironment($cfg) {
   if ($p.listUploadPool) { $e.VICTORY_LIST_UPLOAD_POOL = '1' }
   if ([int]$p.heapPassThreads -gt 1) { $e.VICTORY_HEAP_PASS_THREADS = "$($p.heapPassThreads)" }
   if ([int]$p.bakeSourcesMB -ne 64) { $e.VICTORY_BAKE_SOURCES_MB = "$($p.bakeSourcesMB)" }
+  if ($p.stagingPool) { $e.VICTORY_STAGING_POOL = '1' }
   # Paths and logging
   if ($cfg.paths.cache) { $e.VICTORY_CACHE_DIR = $cfg.paths.cache }
   if ($cfg.paths.data) { $e.VICTORY_DATA_DIR = $cfg.paths.data }

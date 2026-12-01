@@ -71,9 +71,20 @@ function Get-PerformanceTips($cfg) {
         $t += "Power plan is ""$plan"": pick High performance (or Best performance under Settings > System > Power), and keep a laptop plugged in."
       }
     } catch {}
+    try {
+      # The game alone keeps 6-7 GB resident, the engine more: a 7 GB laptop ran out of memory before the world
+      # every time (player reports, 1 Dec).
+      $ram = (Get-HardwareInfo).RamGB
+      if ($ram -gt 0 -and $ram -lt 12) { $t += "This PC has $ram GB of RAM: VIctory needs about 16 GB. With less, the game runs out of memory while it loads (it stops before the world)." }
+    } catch {}
     $script:PerfTipsCache = $t
   }
   $tips = @($script:PerfTipsCache)
+  try {
+    if ([int]$cfg.graphics.dropMips -le 1 -and (Get-HardwareInfo).VramMB -lt 11500) {
+      $tips += 'Texture detail is high (drop mips ' + $cfg.graphics.dropMips + ') for this graphics card: 2 or more streams far less while you move (an 8 GB card went from 2 to 10 fps).'
+    }
+  } catch {}
   if ($cfg.graphics.frameGen) { $tips += 'Frame generation is on: at under about 30 real fps it adds lag and odd frames without making the game faster (Graphics page).' }
   $tips
 }

@@ -2,6 +2,16 @@
 
 Newest first. The launcher shows the entries newer than your version when an update is out.
 
+## 1.5.0 (1 Dec 2026)
+- Auto no longer sets 6-11 GB graphics cards to high texture detail (drop mips 1): an 8 GB RX 6600 with 16 GB RAM
+  ran Auto at 1.4-2.5 fps, re-making about 2,000 textures and upload buffers every frame while moving, and about
+  10 fps with less detail. Drop mips 1 is now only for 12 GB+ cards with 24 GB+ RAM; under 24 GB RAM the texture
+  budget is at most 2 GB.
+- PCs with 24 GB+ RAM keep texture upload buffers and use them again (fewer long frames while textures stream in).
+- Integrated graphics get the lightest settings (they were treated as a 4 GB card).
+- The Play page says so when a PC has under 12 GB of RAM (a 7 GB laptop ran out of memory before the world every
+  time), and when texture detail is high for the graphics card.
+
 ## 1.4.9 (1 Dec 2026)
 - The launcher no longer stops at start when one of its files is missing (an update cut short, or an antivirus
   that removed it; a player's stopped without lib\Agility.ps1): it fetches the file again by itself. The installer
