@@ -2,11 +2,12 @@
 # the game does not stall translating them while you play. Run by the launcher in a window of its own.
 # It uses the launcher's saved settings (the same switches PLAY uses), so the game finds what it builds.
 # Needed once, and again only when an engine update changes the shader translator.
+param([switch]$Auto)
 $ErrorActionPreference = 'Continue'
 . (Join-Path $PSScriptRoot 'Switches.ps1')
 . (Join-Path $PSScriptRoot 'Config.ps1')
 . (Join-Path $PSScriptRoot 'Agility.ps1')
-function Fail($t) { Write-Host ''; Write-Host "STOPPED: $t" -ForegroundColor Red; Write-Host 'Press Enter to close.'; [void](Read-Host); exit 1 }
+function Fail($t) { Write-Host ''; Write-Host "STOPPED: $t" -ForegroundColor Red; if (-not $Auto) { Write-Host 'Press Enter to close.'; [void](Read-Host) }; exit 1 }
 
 Write-Host 'VIctory Launcher - pre-build the shader cache (made by Real_Xaros)' -ForegroundColor Cyan
 $cfg = Read-Config
@@ -36,11 +37,14 @@ Write-Host ''
 $start = Get-Date
 # --warm all: every shader translated INTO the game's cache (plain translate only checks them and keeps nothing).
 # An engine from before launcher 1.3.6 filed them under a key the game never asks for: update it first.
-& $cfg.paths.engine translate $rpf --warm all --jobs $jobs
-$code = $LASTEXITCODE
+# Started by itself after an engine update (-Auto): below normal priority, so the PC stays usable.
+$p = Start-Process -FilePath $cfg.paths.engine -ArgumentList @('translate', ('"{0}"' -f $rpf), '--warm', 'all', '--jobs', "$jobs") -NoNewWindow -PassThru
+if ($Auto) { try { $p.PriorityClass = 'BelowNormal' } catch {} }
+$p.WaitForExit()
+$code = $p.ExitCode
 $mins = [int]((Get-Date) - $start).TotalMinutes
 Write-Host ''
 if ($code -eq 0) { Write-Host "Done in $mins min. The shader cache is ready: press PLAY in the launcher." -ForegroundColor Green }
 else { Write-Host "The translator stopped with code $code after $mins min. What it built is kept; the game translates the rest as it meets them." -ForegroundColor Yellow }
-Write-Host 'Press Enter to close.'
-[void](Read-Host)
+if (-not $Auto) { Write-Host 'Press Enter to close.'; [void](Read-Host) }
+exit $code

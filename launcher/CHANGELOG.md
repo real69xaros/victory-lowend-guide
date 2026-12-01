@@ -2,6 +2,13 @@
 
 Newest first. The launcher shows the entries newer than your version when an update is out.
 
+## 1.5.5 (1 Dec 2026)
+- **Everything updates by itself:** the launcher (restarts into the new version), the engine (the latest release, or
+  on PCs set up to build, pulled and built when its source has new commits), and the shaders (pre-built after every
+  engine update in a minimized window at low priority: seconds when nothing changed). Checked at start and every
+  30 minutes while the launcher is open, never during a game. Pressing PLAY stops a pre-build still running (what it
+  made is kept). Each step has its own switch on the Updates page.
+
 ## 1.5.4 (1 Dec 2026)
 - A new install with no engine yet gets one from the latest release (about 4 MB, SHA256-checked) instead of needing
   Set up my PC's build tools first.

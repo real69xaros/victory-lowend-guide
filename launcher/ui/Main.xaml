@@ -382,6 +382,8 @@
           <CheckBox x:Name="AutoCheckCheck" Content="Check for updates when the launcher starts" Margin="0,14,0,0"/>
           <CheckBox x:Name="AutoLauncherCheck" Content="Install new launcher versions automatically (new presets and optimizations)"/>
           <CheckBox x:Name="AutoEngineCheck" Content="Install new engine releases automatically (a 4 MB download, never while the game runs)"/>
+          <CheckBox x:Name="AutoBuildCheck" Content="Build the engine automatically when its source has new commits (PCs set up to build)"/>
+          <CheckBox x:Name="AutoPrebuildCheck" Content="Pre-build the shaders automatically after an engine update (in the background; PLAY stops it)"/>
         </StackPanel></Border>
         <Border Style="{StaticResource Card}"><StackPanel>
           <TextBlock Text="What is new" Style="{StaticResource H2}"/>

@@ -104,7 +104,7 @@ function Set-UiFromConfig {
     $ui.AmbientSettleCheck.IsChecked = [bool]$p.ambientSettle; $ui.AsyncPresentCheck.IsChecked = [bool]$p.asyncPresent
     $ui.HelperPrioCheck.IsChecked = [bool]$p.helperPriority; Set-Combo $ui.BakeMBBox $p.bakeSourcesMB; Set-Combo $ui.PriorityBox $p.processPriority
     Set-Combo $ui.LogLevelBox $cfg.advanced.logLevel
-    $ui.AutoCheckCheck.IsChecked = [bool]$cfg.updates.autoCheck; $ui.AutoLauncherCheck.IsChecked = [bool]$cfg.updates.autoInstallLauncher; $ui.AutoEngineCheck.IsChecked = [bool]$cfg.updates.autoInstallEngine; $ui.RepoBox.Text = $cfg.updates.repo; $ui.BranchBox.Text = $cfg.updates.branch
+    $ui.AutoCheckCheck.IsChecked = [bool]$cfg.updates.autoCheck; $ui.AutoLauncherCheck.IsChecked = [bool]$cfg.updates.autoInstallLauncher; $ui.AutoEngineCheck.IsChecked = [bool]$cfg.updates.autoInstallEngine; $ui.AutoBuildCheck.IsChecked = [bool]$cfg.updates.autoBuildEngine; $ui.AutoPrebuildCheck.IsChecked = [bool]$cfg.updates.autoPrebuild; $ui.RepoBox.Text = $cfg.updates.repo; $ui.BranchBox.Text = $cfg.updates.branch
     Set-Combo $ui.ProfileBox $cfg.updates.profile
     $ui.GamePath.Text = $cfg.paths.game; $ui.EnginePath.Text = $cfg.paths.engine; $ui.SourcePath.Text = $cfg.paths.source
     $ui.DataPath.Text = $cfg.paths.data; $ui.CachePath.Text = $cfg.paths.cache; $ui.LogsPath.Text = $cfg.paths.logs
@@ -261,6 +261,14 @@ $ui.PlayButton.Add_Click({
       $cfg.ui.reportNoticeShown = $true; Save-Config $cfg
       if ($cfg.ui.sendReports) { Show-Message "After each play the launcher sends a short report to the developer (Real_Xaros): your PC's parts, your settings, the fps and the last lines of the game's log. Your user name and your folders are left out. It is how the next optimizations are found.`n`nTurn it off any time on the Logs page (Send a report after each play)." 'Session reports' }
     }
+    if ($script:prebuild -and -not $script:prebuild.HasExited) {
+      # The pre-build runs the engine's translator: stopped (what it made is kept), so the game starts alone.
+      $pid0 = $script:prebuild.Id
+      Get-CimInstance Win32_Process -Filter "ParentProcessId=$pid0" -ErrorAction SilentlyContinue | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
+      Stop-Process -Id $pid0 -Force -ErrorAction SilentlyContinue
+      Start-Sleep -Milliseconds 500
+      Write-LauncherLog 'Shader pre-build stopped for PLAY (what it made is kept).'
+    }
     $script:session = Start-Game $cfg
     $script:sessionStart = Get-Date
     $ui.PlayButton.IsEnabled = $false; $ui.StopButton.IsEnabled = $true
@@ -377,6 +385,11 @@ function Start-UpdateCheck([switch]$Quiet) {
       $script:pendingEngine = $r.Engine
       if ($cfg.updates.autoInstallEngine -and -not $script:session) { Install-EngineUpdate }
       else { Show-Banner "A newer engine is out: '$($r.Engine.Name)' ($($r.Engine.MB) MB)." 'Download engine' { Install-EngineUpdate } }
+    } elseif ($behind -and $cfg.updates.autoBuildEngine -and -not $script:session -and -not $script:build -and (Test-Git) -and (Get-Command cargo -ErrorAction SilentlyContinue)) {
+      # The source tree is behind and this PC builds: pulled and built by itself (then the shaders, as above).
+      Write-LauncherLog "Engine source behind ($($h.Short)): updating and building by itself."
+      Show-Banner "Engine update ($($h.Message)): building it in the background ..." 'Updates page' { $ui.NavUpdates.IsChecked = $true }
+      Start-Build
     } elseif ($behind) {
       $n = @($r.Changes).Count
       Show-Banner "Engine update available: $(if ($n) { "$n new commit(s), " })newest '$($h.Message)'." 'Update engine' { $ui.NavUpdates.IsChecked = $true; Start-Build }
@@ -416,7 +429,8 @@ function Install-EngineUpdate {
     if ($err) { Show-Banner "The engine update failed: $err" 'Try again' { Install-EngineUpdate }; return }
     $cfg.updates.engineRelease = $r.Tag; Save-Config $cfg
     try { Update-UpdateTexts } catch {}
-    Show-Banner $r.Message 'Pre-build shaders' { $ui.NavUpdates.IsChecked = $true; $ui.PrebuildShaders.RaiseEvent((New-Object Windows.RoutedEventArgs([Windows.Controls.Button]::ClickEvent))) }
+    if ($cfg.updates.autoPrebuild) { Start-PrebuildShaders -Auto }
+    else { Show-Banner $r.Message 'Pre-build shaders' { $ui.NavUpdates.IsChecked = $true; Start-PrebuildShaders } }
   }
 }
 
@@ -430,6 +444,8 @@ $ui.UpdateBannerButton.Add_Click({ & $script:bannerAction })
 $ui.AutoCheckCheck.Add_Click({ $cfg.updates.autoCheck = [bool]$ui.AutoCheckCheck.IsChecked; Save-Config $cfg })
 $ui.AutoLauncherCheck.Add_Click({ $cfg.updates.autoInstallLauncher = [bool]$ui.AutoLauncherCheck.IsChecked; Save-Config $cfg })
 $ui.AutoEngineCheck.Add_Click({ $cfg.updates.autoInstallEngine = [bool]$ui.AutoEngineCheck.IsChecked; Save-Config $cfg })
+$ui.AutoBuildCheck.Add_Click({ $cfg.updates.autoBuildEngine = [bool]$ui.AutoBuildCheck.IsChecked; Save-Config $cfg })
+$ui.AutoPrebuildCheck.Add_Click({ $cfg.updates.autoPrebuild = [bool]$ui.AutoPrebuildCheck.IsChecked; Save-Config $cfg })
 $ui.DownloadEngine.Add_Click({
   Set-Status 'Looking for the latest engine release ...'
   Start-Background { param($c) Get-EngineRelease $c } @($cfg) {
@@ -476,7 +492,19 @@ function Start-SetupPC {
 $ui.SetupPC.Add_Click({ Start-SetupPC })
 $ui.SetupPCPlay.Add_Click({ Start-SetupPC })
 # Pre-build shaders: a visible window that translates every shader into the cache with the saved settings.
-function Start-PrebuildShaders {
+function Start-PrebuildShaders([switch]$Auto) {
+  if ($Auto) {
+    # After an engine update, by itself (Updates page: Pre-build shaders after engine updates): minimized, below
+    # normal priority, nothing asked. With the cache full it takes seconds; after a translator change minutes.
+    if ($script:session -or ($script:prebuild -and -not $script:prebuild.HasExited)) { return }
+    if (-not $cfg.paths.engine -or -not (Test-Path -LiteralPath $cfg.paths.engine) -or -not $cfg.paths.game) { return }
+    Save-Config $cfg
+    $script:prebuild = Start-Process -FilePath 'powershell.exe' -PassThru -WindowStyle Minimized -ArgumentList @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File',
+      ('"{0}"' -f (Join-Path $PSScriptRoot 'lib\Prebuild-Shaders.ps1')), '-Auto')
+    Write-LauncherLog 'Shader pre-build started by itself after an engine update.'
+    Show-Banner 'Engine updated; the shaders are being pre-built in the background (a minimized window). PLAY stops it if you start before it ends.' 'Updates page' { $ui.NavUpdates.IsChecked = $true }
+    return
+  }
   if ($script:session) { Show-Message 'Close the game first.'; return }
   if ($script:prebuild -and -not $script:prebuild.HasExited) { Show-Message 'The shader pre-build is already running in its own window.'; return }
   if (-not $cfg.paths.engine -or -not (Test-Path -LiteralPath $cfg.paths.engine)) { Show-Message 'No engine yet: press Set up my PC first.'; return }
@@ -531,7 +559,8 @@ function Update-BuildLog {
     if ($ok) {
       Start-UpdateCheck -Quiet
       # A new engine keeps its shaders under a new key: the cache is filled again before the first play.
-      Show-Banner 'Engine updated. Pre-build shaders now (5-15 min) so your first play does not stutter or show black textures.' 'Pre-build shaders' { Start-PrebuildShaders }
+      if ($cfg.updates.autoPrebuild) { Start-PrebuildShaders -Auto }
+      else { Show-Banner 'Engine updated. Pre-build shaders now (5-15 min) so your first play does not stutter or show black textures.' 'Pre-build shaders' { Start-PrebuildShaders } }
     }
   }
 }
@@ -582,6 +611,11 @@ $timer.Interval = [TimeSpan]::FromMilliseconds(1000)
 $timer.Add_Tick({
   if ($script:session) { try { Update-Live } catch { Write-LauncherLog "live: $($_.Exception.Message)" } }
   if ($script:build) { Update-BuildLog }
+  if ($cfg.updates.autoCheck -and -not $NoUpdateCheck -and -not $script:session -and -not $script:build -and
+      -not ($script:prebuild -and -not $script:prebuild.HasExited) -and $script:lastAutoCheck -and ((Get-Date) - $script:lastAutoCheck).TotalMinutes -ge 30) {
+    $script:lastAutoCheck = Get-Date
+    try { Start-UpdateCheck -Quiet } catch {}
+  }
   if ($script:setup -and $script:setup.HasExited) {
     $ok = $script:setup.ExitCode -eq 0; $script:setup = $null
     if ($ok) {
@@ -637,6 +671,7 @@ $window.Add_ContentRendered({
       $cl = Join-Path $PSScriptRoot 'CHANGELOG.md'; if (Test-Path $cl) { $ui.ChangesView.Text = Get-Content -LiteralPath $cl -Raw }
     }
   }
+  $script:lastAutoCheck = Get-Date
   if ($cfg.updates.autoCheck -and -not $NoUpdateCheck) { Start-UpdateCheck -Quiet }
   if ($cfg.ui.sendReports -and -not $Snapshot) {
     # Sessions from before this version were reported (or not) by the old one: only later ones are sent late.
