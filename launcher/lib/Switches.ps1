@@ -17,7 +17,7 @@ function New-DefaultConfig {
     preset      = 'Auto'
     graphics    = [ordered]@{ console = 'series-s'; output = '1280x720'; sharpen = 0.5; dehaze = 0.03; frameGen = $false; frameGenX = 2;
                               dropMips = 2; textureBudgetMB = 1536; textureKeepS = 8; maxAniso = 0; overlay = 'full' }
-    performance = [ordered]@{ presentsBehind = $true; presentsAhead = 3; heapPassThreads = 4; listUploadPool = $true; asyncPresent = $true;
+    performance = [ordered]@{ presentsBehind = $true; presentsAhead = 2; heapPassThreads = 4; listUploadPool = $true; asyncPresent = $true;
                               helperPriority = $true; fillAheadKeep = $true; cardSyncBatch = $true; smallTextures = $true; uploadGuard = $true;
                               ambientSettle = $true; bakeSourcesMB = 512; processPriority = 'AboveNormal' }
     advanced    = [ordered]@{ logLevel = 'info'; overrides = [ordered]@{} }

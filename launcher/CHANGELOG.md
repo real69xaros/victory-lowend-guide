@@ -2,6 +2,10 @@
 
 Newest first. The launcher shows the entries newer than your version when an update is out.
 
+## 1.4.7 (1 Dec 2026)
+- Less input lag: the presets queue 2 frames ahead instead of 3. Walking measured the same (119 vs 118 ms a
+  frame), and what you press reaches the screen about a frame sooner.
+
 ## 1.4.6 (1 Dec 2026)
 - The Play page points out free speed your PC leaves on the table: hardware-accelerated GPU scheduling on, the
   Balanced power plan, or frame generation on (the players' reports showed these again and again).

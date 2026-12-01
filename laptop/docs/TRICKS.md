@@ -181,3 +181,4 @@ Status: **kept** (in the preset or a launcher switch worth using), **opt-in** (w
 | 156 | Turning test, tonight's build (rel5) vs yesterday's (rel2), both orders | stable | new / old 134 / 115 ms, then old / new 130 / 119: the first run of a pair is the slow one; no crash, no frame over 250 ms in any |
 | 157 | `VICTORY_MESH_ONE_DIM=0` | added | the black shore fix can be turned off (mesh records keep y and z, cut to one) |
 | 158 | `VICTORY_HEAP_PASS_THREADS=6` vs 4 on the current build | no gain | heap pass slot loop 26.1 vs 27.0 ms (the rest of the pass is in slot order); 4 stays |
+| 159 | `VICTORY_PRESENTS_AHEAD=2` instead of 3 | adopted (launcher 1.4.7) | walking 119 vs 118 ms (2 ran first, the slow slot of a pair); one frame less queued, so input shows a frame sooner |
