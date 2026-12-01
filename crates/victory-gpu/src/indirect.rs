@@ -185,8 +185,12 @@ void main(uint3 id : SV_DispatchThreadID, uint gi : SV_GroupIndex) {
         // terrain's records hold 0 there (written by CS_CalcChunkOffsets):
         // kept as written (cut to one) those draws ran no group and the
         // shore stayed black (Xeltax/VIcky 456c910, VICTORY_MESH_ONE_DIM).
+#ifdef MESH_KEEP_YZ
+        g = uint3(min(g.x, 65535u), min(g.y, 1u), min(g.z, 1u));
+#else
         uint one = g.x != 0 ? 1u : 0u;
         g = uint3(min(g.x, 65535u), one, one);
+#endif
         cost = g.x * g.y * g.z * 128u;
         groups = g;
     }
@@ -297,6 +301,12 @@ fn clamp() -> Option<&'static Clamp> {
 
 fn make() -> windows::core::Result<Clamp> {
     let device = &host().ok_or_else(windows::core::Error::empty)?.device;
+    // `VICTORY_MESH_ONE_DIM=0`: mesh records keep their y and z, cut to one,
+    // as before the black shore fix (for measuring its cost).
+    if std::env::var_os("VICTORY_MESH_ONE_DIM").is_some_and(|v| v == "0") {
+        tracing::info!("mesh records keep their y and z as written, cut to one (VICTORY_MESH_ONE_DIM=0)");
+        return make_from(device, &format!("#define MESH_KEEP_YZ 1\n{SOURCE}"));
+    }
     make_for(device)
 }
 

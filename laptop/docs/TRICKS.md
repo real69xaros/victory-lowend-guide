@@ -178,3 +178,5 @@ Status: **kept** (in the preset or a launcher switch worth using), **opt-in** (w
 | 153 | `VICTORY_SPANS_QUICK` (AntoninMichelq 153d6d8: a write of no placed texture view leaves the heap's spans lock alone unless the slot may be in it) | adopted, on | neutral here (GPU-bound): walking 113 / 116 / 119 ms new / old / new, submit thread the same; the fork measured the submitting thread's wait 3.4 -> 2.6 ms a frame |
 | 154 | Render scale 0.35 (below the 0.5 everything runs at) | dropped | the title did not take it (no patch line), walking 139 / 131 ms vs 117 |
 | 155 | Drop mips 3 instead of 2 on the GPU-bound laptop | not adopted | walking 116 / 116 ms vs 118 (noise); card memory 3.7 vs 4.0 GB |
+| 156 | Turning test, tonight's build (rel5) vs yesterday's (rel2), both orders | stable | new / old 134 / 115 ms, then old / new 130 / 119: the first run of a pair is the slow one; no crash, no frame over 250 ms in any |
+| 157 | `VICTORY_MESH_ONE_DIM=0` | added | the black shore fix can be turned off (mesh records keep y and z, cut to one) |
