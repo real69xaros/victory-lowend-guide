@@ -356,7 +356,13 @@ pub unsafe fn apply_asked(base: usize, size: usize) {
         let offset = format!("{:#x}", site.at);
         match done {
             Patched::Done => tracing::info!(site = %offset, what = site.what, value, "resolution: patched"),
-            Patched::Differs => tracing::warn!(site = %offset, what = site.what, "resolution: not patched, the title's bytes there are not the ones expected (another build?)"),
+            Patched::Differs => {
+                // What is there instead: another patch of ours (an instruction rewritten at load) or another build.
+                // SAFETY: inside the mapped image (`write` checked the bounds before it compared).
+                let there = unsafe { std::slice::from_raw_parts((base + site.at) as *const u8, site.bytes.len()) };
+                let found: String = there.iter().map(|b| format!("{b:02x}")).collect::<Vec<_>>().join(" ");
+                tracing::warn!(site = %offset, what = site.what, found, "resolution: not patched, the title's bytes there are not the ones expected (another build?)");
+            }
             Patched::Failed(why) => tracing::warn!(site = %offset, what = site.what, why, "resolution: not patched"),
         }
         println!("resolution: {} ({value}) at title+{offset}: {done:?}", site.what);

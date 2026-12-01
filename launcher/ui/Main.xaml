@@ -180,7 +180,7 @@
               <StackPanel>
                 <TextBlock Text="Keys" Style="{StaticResource H2}"/>
                 <TextBlock Style="{StaticResource Sub}" FontFamily="Cascadia Mono, Consolas" FontSize="12"
-                  Text="Move    W A S D     A     Enter&#x0a;Camera  mouse       B     Backspace&#x0a;LB      Q           X / Y X / Y&#x0a;RB      E           Menu  Esc&#x0a;L3      F           View  Tab&#x0a;R3      H           D-pad arrows&#x0a;F1      stats box: full / fps / hidden&#x0a;A controller is best for the triggers."/>
+                  Text="Move    W A S D       Sprint (A)   Left Shift&#x0a;Camera  mouse         Jump (X)     Space&#x0a;Shoot   left click    Enter car    F&#x0a;Aim     right click   B            R&#x0a;Crouch  Left Ctrl     LB / RB      Tab / Q&#x0a;Menu    Esc           View         V&#x0a;F5      free / take the mouse&#x0a;F1      stats box: full / fps / hidden&#x0a;Xbox and PlayStation controllers work as they are."/>
               </StackPanel>
             </Border>
           </StackPanel>

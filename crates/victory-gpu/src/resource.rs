@@ -1386,16 +1386,57 @@ pub(crate) fn drop_levels(desc: &ResourceDesc) -> u32 {
             .unwrap_or(0)
             .min(4)
     });
-    if n == 0 || !fills(desc) || desc.dimension != TEXTURE_2D || desc.sample_count > 1 {
+    let max = texture_max();
+    if (n == 0 && max == 0) || !fills(desc) || desc.dimension != TEXTURE_2D || desc.sample_count > 1 {
         return 0;
     }
-    let n = n.min(u32::from(desc.mip_levels).saturating_sub(1));
     let (w, h) = (desc.width, u64::from(desc.height));
-    let whole = |side: u64| side.is_multiple_of(4 << n);
-    if n == 0 || w.min(h) < 512 || !whole(w) || !whole(h) {
+    let whole = |side: u64, n: u32| side.is_multiple_of(4 << n);
+    if max == 0 {
+        // As before the cap: the same levels of every texture, or none.
+        let n = n.min(u32::from(desc.mip_levels).saturating_sub(1));
+        if n == 0 || w.min(h) < 512 || !whole(w, n) || !whole(h, n) {
+            return 0;
+        }
+        return n;
+    }
+    // `VICTORY_TEXTURE_MAX`: as many more as keep both sides within the cap.
+    let mut n = n.max(cap_skip(w, h, max)).min(4).min(u32::from(desc.mip_levels).saturating_sub(1));
+    if w.min(h) < 512 {
         return 0;
+    }
+    // The most levels, up to `n`, whose sides halve into whole 4-texel blocks.
+    while n > 0 && !(whole(w, n) && whole(h, n)) {
+        n -= 1;
     }
     n
+}
+
+/// `VICTORY_TEXTURE_MAX` (texels; unset or 0: no cap): the longest side a
+/// filled texture's host copy keeps; larger ones leave out their largest
+/// levels until both sides fit ([`drop_levels`]), smaller ones keep every
+/// level (where `VICTORY_TEXTURE_DROP_MIPS` leaves out the same levels of
+/// every texture). From KyleS98/VIctory-Neo (after caiocpl/victory-low-end
+/// 094c272a): on an RX 6600 8 GB with a cap of 1024 the open-world median
+/// went from 14.6 to 17.3 fps and the 3-10 s stalls while driving fast
+/// stopped (its owner's runs, 30 Nov).
+#[cfg(windows)]
+pub(crate) fn texture_max() -> u64 {
+    static MAX: std::sync::OnceLock<u64> = std::sync::OnceLock::new();
+    *MAX.get_or_init(|| std::env::var("VICTORY_TEXTURE_MAX").ok().and_then(|v| v.trim().parse().ok()).unwrap_or(0))
+}
+
+/// How many largest levels a `w` x `h` texture leaves out so that neither
+/// side passes `max` (0 for no cap).
+fn cap_skip(w: u64, h: u64, max: u64) -> u32 {
+    if max == 0 {
+        return 0;
+    }
+    let mut skip = 0;
+    while skip < 4 && (w >> skip > max || h >> skip > max) {
+        skip += 1;
+    }
+    skip
 }
 
 /// [`drop_levels`] of title resource `this`; 0 for buffers and null.

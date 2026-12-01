@@ -168,17 +168,22 @@ fn fit_into(area: &RECT, width: i32, height: i32) -> (i32, i32) {
     )
 }
 
-/// Puts our procedure in front of the title's.
+/// Puts our procedure in front of the title's, and tells the input module of
+/// a top-level window (it captures the mouse for it).
 fn hook(hwnd: HWND) {
     if hwnd.is_null() {
         return;
     }
     // SAFETY: a window this thread just created. The title's procedure is
     // stored before ours can run.
-    unsafe {
+    let top_level = unsafe {
         let title = wm::GetWindowLongPtrW(hwnd, wm::GWLP_WNDPROC);
         wm::SetPropW(hwnd, TITLE_PROC, title as *mut c_void);
         wm::SetWindowLongPtrW(hwnd, wm::GWLP_WNDPROC, window_proc as *const () as isize);
+        wm::GetParent(hwnd).is_null()
+    };
+    if top_level {
+        super::gameinput::on_window_created(hwnd);
     }
 }
 
@@ -188,6 +193,12 @@ extern "system" fn window_proc(
     wparam: WPARAM,
     lparam: LPARAM,
 ) -> LRESULT {
+    // The mouse's capture first (raw motion, F5, focus): it lets go before
+    // a close ends the title, and sees `WM_NCDESTROY` before we forget the
+    // title's procedure.
+    if let Some(result) = super::gameinput::window_message(hwnd, message, wparam, lparam) {
+        return result;
+    }
     // A user close (close button, Alt+F4, window or taskbar menu); a
     // console title never sees one, nor a WM_CLOSE from it.
     if message == wm::WM_SYSCOMMAND && wparam & 0xFFF0 == wm::SC_CLOSE as usize {
@@ -306,6 +317,8 @@ pub fn wait_for_previous() {
 }
 
 fn end() {
+    // A PlayStation pad left rumbling would run on until it is switched off.
+    super::gameinput::stop_rumble();
     // Compiled host pipelines kept for the next run.
     #[cfg(windows)]
     victory_gpu::pipeline::save_pipeline_cache();

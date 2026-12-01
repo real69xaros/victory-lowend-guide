@@ -2,6 +2,21 @@
 
 Newest first. The launcher shows the entries newer than your version when an update is out.
 
+## 1.5.2 (1 Dec 2026) - test build, please report how the controls feel
+- Engine (press **Update and build engine**, or take the engine from the test release):
+  - **Keyboard and mouse:** a PC layout (W A S D, Left Shift sprint, Space, F, R, Tab, Q, Left Ctrl, C, V, Esc) and
+    the mouse turns the camera with raw movement (no Windows acceleration); left click shoots, right click aims.
+    F5 frees and takes the mouse again; it is freed by itself when you switch windows. Not yet: the mouse is not
+    freed by itself in the pause menu and map (press F5), and the mouse wheel does nothing yet.
+  - **PlayStation controllers** without Steam or DS4Windows: DualShock 4 (also Sony's wireless adapter), DualSense
+    and DualSense Edge, over USB or Bluetooth, with rumble. Xbox controllers work as before. With a controller
+    connected the keyboard and mouse step aside.
+  - Back to the old keys: Settings > overrides `VICTORY_PAD_KEYS=classic`; no mouse capture: `VICTORY_MOUSE_CAPTURE=0`.
+  - `VICTORY_TEXTURE_MAX` (texels): a cap on the largest textures only, from Neo (an RX 6600 went from 14.6 to 17.3 fps
+    with 1024); off unless set.
+- The Play page lists the new keys.
+- From KyleS98/VIctory-Neo (and, for the PlayStation pads, FrancescoGelosoEterea/VIscosity), GPL-3.0.
+
 ## 1.5.1 (1 Dec 2026)
 - The Play page says so when your engine is older than 1 Dec: it misses the speed and crash fixes since then. Most
   slow reports today came from the engine downloaded on 28 Nov (heap pass 141-378 ms a frame where a current build

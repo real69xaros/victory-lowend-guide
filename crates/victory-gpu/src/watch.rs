@@ -885,7 +885,43 @@ static GUARDS: Mutex<Guards> = Mutex::new(Guards {
 });
 
 fn guards() -> std::sync::MutexGuard<'static, Guards> {
+    // Held briefly by many threads at once (the texture refreshes, the
+    // write-watch askings, the fault handler): a thread that finds it taken
+    // tries again for up to `VICTORY_GUARD_SPIN_US` (30 unless set; 0: not)
+    // before it sleeps, a sleep and a wake costing more than most holds.
+    // (iMxAndyy/Victory-Sedan 41136ef3: lock waits 84 -> 51 ms a frame.)
+    match GUARDS.try_lock() {
+        Ok(g) => return g,
+        Err(std::sync::TryLockError::Poisoned(e)) => return e.into_inner(),
+        Err(std::sync::TryLockError::WouldBlock) => {}
+    }
+    let most = guard_spin();
+    if !most.is_zero() {
+        let asked = std::time::Instant::now();
+        let mut tries = 0u32;
+        loop {
+            std::hint::spin_loop();
+            match GUARDS.try_lock() {
+                Ok(g) => return g,
+                Err(std::sync::TryLockError::Poisoned(e)) => return e.into_inner(),
+                Err(std::sync::TryLockError::WouldBlock) => {}
+            }
+            tries += 1;
+            if tries.is_multiple_of(32) && asked.elapsed() >= most {
+                break;
+            }
+        }
+    }
     GUARDS.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+/// `VICTORY_GUARD_SPIN_US` (0 to 1000, 30 unless set): how long [`guards`]
+/// tries again before it waits.
+fn guard_spin() -> std::time::Duration {
+    static US: std::sync::OnceLock<u64> = std::sync::OnceLock::new();
+    std::time::Duration::from_micros(
+        *US.get_or_init(|| std::env::var("VICTORY_GUARD_SPIN_US").ok().and_then(|v| v.trim().parse().ok()).unwrap_or(30).min(1000)),
+    )
 }
 
 /// Whether the block `page` is read-only by our hand and unwritten since a
