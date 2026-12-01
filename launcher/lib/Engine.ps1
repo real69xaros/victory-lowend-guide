@@ -169,9 +169,15 @@ function Send-SessionReport($cfg, [string]$sessionDir, $sum, [string]$version) {
   $ended = try { (Get-Item -LiteralPath (Join-Path $sessionDir 'log.txt') -ErrorAction Stop).LastWriteTime } catch { Get-Date }
   $mins = if ($info) { [Math]::Max(0, [int](($ended - [datetime]$info.started).TotalMinutes)) } else { 0 }
   $cpu = "$($sys['CPU'])"; $vram = [Math]::Round($hw.VramMB / 1024)
+  # The engine's build date: an old download (the 28 Nov release) explained most slow reports on 1 Dec.
+  $engineLine = 'engine ?'
+  try {
+    $ed = [datetime]$info.engineDate
+    $engineLine = "engine $($ed.ToString('yyyy-MM-dd HH:mm'))$(if ($script:MinEngineDate -and $ed -lt [datetime]$script:MinEngineDate) { ' **OLD**' })"
+  } catch {}
   $hags = ("$($sys['GPU scheduling'])" -split ' ')[0]; $plan = ("$($sys['Power plan'])" -split ' \(')[0]
   $lines = @(
-    "**Launcher $version** | player ``$($cfg.ui.reportId.Substring(0, 8))`` | preset **$($cfg.preset)** | $mins min"
+    "**Launcher $version** | player ``$($cfg.ui.reportId.Substring(0, 8))`` | preset **$($cfg.preset)** | $mins min | $engineLine"
     "PC: $cpu | $($hw.GpuName) $vram GB | $($hw.RamGB) GB RAM | GPU scheduling $hags | $plan"
     "Settings: $(if ($e) { "$($e.VICTORY_DISPLAY_MODE), drop mips $($e.VICTORY_TEXTURE_DROP_MIPS), budget $($e.VICTORY_TEXTURE_BUDGET_MB) MB, frame gen $(if ($e.VICTORY_VI_FRAMEGEN) { 'on' } else { 'off' }), heap threads $($e.VICTORY_HEAP_PASS_THREADS)" } else { '?' })"
     "Result: $(if ($stats.worldSamples) { "in the world **$($stats.fps) fps**" } else { '**never reached the world**' }) | all frames incl. menus and loading: median $($sum.fpsMedian), best $($sum.fpsBest) | $($sum.vramMB) MB VRAM | exit $($sum.exitCode)$(if (@($sum.problems).Count) { " | PROBLEMS: $(@($sum.problems) -join ', ')" })"

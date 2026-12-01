@@ -2,6 +2,12 @@
 
 Newest first. The launcher shows the entries newer than your version when an update is out.
 
+## 1.5.1 (1 Dec 2026)
+- The Play page says so when your engine is older than 1 Dec: it misses the speed and crash fixes since then. Most
+  slow reports today came from the engine downloaded on 28 Nov (heap pass 141-378 ms a frame where a current build
+  takes about 15). Press **Update and build engine**, then **Pre-build shaders**.
+- Session reports name the engine's build date.
+
 ## 1.5.0 (1 Dec 2026)
 - Auto no longer sets 6-11 GB graphics cards to high texture detail (drop mips 1): an 8 GB RX 6600 with 16 GB RAM
   ran Auto at 1.4-2.5 fps, re-making about 2,000 textures and upload buffers every frame while moving, and about

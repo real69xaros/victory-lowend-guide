@@ -58,6 +58,9 @@ function Backup-Saves($cfg) {
 
 # Free speed the PC leaves on the table, said on the Play page: what the players' reports showed again and again
 # (hardware-accelerated GPU scheduling on, the Balanced power plan, frame generation at under 30 fps). Read once.
+# The oldest engine build the presets are meant for (raise it when an engine change matters to every player).
+$script:MinEngineDate = '2026-12-01'
+
 function Get-PerformanceTips($cfg) {
   if ($null -eq $script:PerfTipsCache) {
     $t = @()
@@ -80,6 +83,17 @@ function Get-PerformanceTips($cfg) {
     $script:PerfTipsCache = $t
   }
   $tips = @($script:PerfTipsCache)
+  # An engine older than the fixes this launcher's presets are measured with (3 of 4 players in the first relay
+  # reports, 1 Dec, ran the 28 Nov download: heap pass 141-378 ms a frame where a current build takes ~15).
+  try {
+    $exe = "$($cfg.paths.engine)"
+    if ($exe -and (Test-Path -LiteralPath $exe)) {
+      $built = (Get-Item -LiteralPath $exe).LastWriteTime
+      if ($built -lt [datetime]$script:MinEngineDate) {
+        $tips += "Your engine is from $($built.ToString('d MMM')): it misses the speed and crash fixes since then (several times faster on many PCs). Press Update and build engine (Updates page), then Pre-build shaders."
+      }
+    }
+  } catch {}
   try {
     if ([int]$cfg.graphics.dropMips -le 1 -and (Get-HardwareInfo).VramMB -lt 11500) {
       $tips += 'Texture detail is high (drop mips ' + $cfg.graphics.dropMips + ') for this graphics card: 2 or more streams far less while you move (an 8 GB card went from 2 to 10 fps).'
