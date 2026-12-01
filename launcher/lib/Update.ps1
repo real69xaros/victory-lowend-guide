@@ -1,5 +1,6 @@
-# Updates from GitHub: the launcher's own files, and the engine (pulled and built from source, never a
-# downloaded executable). The repository and branch are set on the Updates page.
+# Updates from GitHub: the launcher's own files, and the engine: built from source ("Update and build
+# engine"), or the repository's latest release, checked against its SHA256 sums. The repository and branch are
+# set on the Updates page.
 
 $script:LauncherVersion = (Get-Content -LiteralPath (Join-Path (Split-Path $PSScriptRoot -Parent) 'VERSION') -ErrorAction SilentlyContinue | Select-Object -First 1)
 if (-not $script:LauncherVersion) { $script:LauncherVersion = '1.2.0' }
@@ -36,9 +37,6 @@ function Get-LocalHead($cfg) {
   try { (& git -C $cfg.paths.source rev-parse HEAD 2>$null).Trim() } catch { '' }
 }
 
-# Updates the launcher's files in place. Inside a git checkout that is the source tree: nothing here (the engine
-# update pulls them). Otherwise each file is fetched at the branch's newest commit and replaced only when all
-# arrived. Returns a line for the user.
 function Get-RawText($cfg, [string]$ref, [string]$path) {
   [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
   $url = "https://raw.githubusercontent.com/$($cfg.updates.repo)/$ref/" + ($path -replace ' ', '%20')
@@ -63,6 +61,40 @@ function Get-LauncherRelease($cfg) {
   @{ Version = $v; Newer = ([version]$v -gt [version]$script:LauncherVersion); Notes = $notes }
 }
 
+# Git's name for a file's contents ("blob <length>\0<bytes>", SHA-1): what the repository's tree lists for it.
+function Get-GitBlobSha([string]$path) {
+  $bytes = [IO.File]::ReadAllBytes($path)
+  $head = [Text.Encoding]::ASCII.GetBytes("blob $($bytes.Length)`0")
+  $sha = [Security.Cryptography.SHA1]::Create()
+  try {
+    [void]$sha.TransformBlock($head, 0, $head.Length, $null, 0)
+    [void]$sha.TransformFinalBlock($bytes, 0, $bytes.Length)
+    -join ($sha.Hash | ForEach-Object { $_.ToString('x2') })
+  } finally { $sha.Dispose() }
+}
+
+# Downloads `urls` (url -> file) all at once; throws if any fails.
+function Save-Urls([hashtable]$urls) {
+  Add-Type -AssemblyName System.Net.Http
+  [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
+  $client = New-Object System.Net.Http.HttpClient
+  $client.Timeout = [TimeSpan]::FromSeconds(60)
+  [void]$client.DefaultRequestHeaders.TryAddWithoutValidation('User-Agent', 'VIctoryLauncher')
+  try {
+    $tasks = @{}
+    foreach ($u in $urls.Keys) { $tasks[$u] = $client.GetByteArrayAsync($u) }
+    [System.Threading.Tasks.Task]::WaitAll([System.Threading.Tasks.Task[]]@($tasks.Values))
+    foreach ($u in $urls.Keys) {
+      $dest = $urls[$u]; New-Item -ItemType Directory -Force (Split-Path $dest) | Out-Null
+      [IO.File]::WriteAllBytes($dest, $tasks[$u].Result)
+    }
+  } finally { $client.Dispose() }
+}
+
+# Updates the launcher's files in place. Inside a git checkout that is the source tree: nothing here (the engine
+# update pulls them). Otherwise only the files that differ from the branch's newest commit (by git's own file
+# hashes, from one listing of the repository's tree) are fetched, all at once, and replaced only when all
+# arrived; the main script last. Returns a line for the user (with how many files changed).
 function Update-LauncherFiles($cfg) {
   $here = Split-Path $PSScriptRoot -Parent
   if ($cfg.paths.source -and $here.StartsWith($cfg.paths.source, [StringComparison]::OrdinalIgnoreCase)) {
@@ -71,7 +103,6 @@ function Update-LauncherFiles($cfg) {
   $head = Get-RemoteHead $cfg
   $tmp = Join-Path $env:TEMP "victory-launcher-$($head.Short)"
   New-Item -ItemType Directory -Force $tmp | Out-Null
-  [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
   # The file list of the version being installed (a newer launcher may have more files).
   $list = $script:LauncherFiles
   try {
@@ -79,12 +110,20 @@ function Update-LauncherFiles($cfg) {
     if ($remote.Count -ge 5 -and -not ($remote | Where-Object { $_ -match '\.\.|^[\\/]|:' })) { $list = $remote }
   } catch {}
   $script:LauncherFiles = $list
+  # git's hashes of the files at that commit; without them every file is fetched, as before.
+  $known = @{}
+  try {
+    $tree = Get-GitHubJson "https://api.github.com/repos/$($cfg.updates.repo)/git/trees/$($head.Sha)?recursive=1"
+    foreach ($t in $tree.tree) { if ($t.type -eq 'blob' -and $t.path.StartsWith('launcher/')) { $known[$t.path.Substring(9)] = $t.sha } }
+  } catch {}
+  $urls = @{}
   foreach ($f in $script:LauncherFiles) {
-    $dest = Join-Path $tmp $f
-    New-Item -ItemType Directory -Force (Split-Path $dest) | Out-Null
-    $url = "https://raw.githubusercontent.com/$($cfg.updates.repo)/$($head.Sha)/launcher/" + ($f -replace ' ', '%20')
-    Invoke-WebRequest -Uri $url -OutFile $dest -UseBasicParsing -Headers @{ 'User-Agent' = 'VIctoryLauncher' } -TimeoutSec 30
+    $mine = Join-Path $here $f
+    if ($known.ContainsKey($f) -and (Test-Path -LiteralPath $mine) -and (Get-GitBlobSha $mine) -eq $known[$f]) { continue }
+    $urls["https://raw.githubusercontent.com/$($cfg.updates.repo)/$($head.Sha)/launcher/" + ($f -replace ' ', '%20')] = (Join-Path $tmp $f)
   }
+  if ($urls.Count -eq 0) { Remove-Item -Recurse -Force $tmp -ErrorAction SilentlyContinue; return "The launcher files are already those of $($head.Short)." }
+  Save-Urls $urls
   # The main script last: a copy cut short (a file in use, an antivirus) leaves the old main script with
   # what it knows, never a new one that loads a helper that is not there.
   foreach ($f in @($script:LauncherFiles | Where-Object { $_ -ne 'VIctoryLauncher.ps1' }) + @('VIctoryLauncher.ps1')) {
@@ -94,7 +133,59 @@ function Update-LauncherFiles($cfg) {
     Copy-Item -LiteralPath (Join-Path $tmp $f) -Destination $dest -Force
   }
   Remove-Item -Recurse -Force $tmp -ErrorAction SilentlyContinue
-  "Launcher updated to $($head.Short). Restart it to use the new version."
+  "Launcher updated to $($head.Short) ($($urls.Count) of $(@($script:LauncherFiles).Count) files changed). Restart it to use the new version."
+}
+
+# The newest release of the repository with a ready-made engine: @{ Tag; Name; Published; Zip; Sums; MB } or $null.
+function Get-EngineRelease($cfg) {
+  $r = Get-GitHubJson "https://api.github.com/repos/$($cfg.updates.repo)/releases/latest"
+  $zip = @($r.assets | Where-Object { $_.name -eq 'victory-lowvram-windows-x64.zip' })[0]
+  $sums = @($r.assets | Where-Object { $_.name -eq 'SHA256SUMS.txt' })[0]
+  if (-not $zip -or -not $sums) { return $null }
+  @{ Tag = $r.tag_name; Name = $r.name; Published = ([datetime]$r.published_at).ToLocalTime(); Zip = $zip.browser_download_url
+     Sums = $sums.browser_download_url; MB = [Math]::Round($zip.size / 1MB, 1) }
+}
+
+# Whether release `rel` should replace the engine: there is one, it is not one this PC builds (an engine under
+# the source tree is left to "Update and build engine"), the last installed release is another one, and the
+# engine file is older than the release.
+function Test-EngineReleaseNewer($cfg, $rel) {
+  if (-not $rel) { return $false }
+  $exe = "$($cfg.paths.engine)"
+  if (-not $exe -or -not (Test-Path -LiteralPath $exe)) { return $false }
+  if ($cfg.paths.source -and $exe.StartsWith($cfg.paths.source, [StringComparison]::OrdinalIgnoreCase)) { return $false }
+  if ($cfg.updates.engineRelease -eq $rel.Tag) { return $false }
+  (Get-Item -LiteralPath $exe).LastWriteTime -lt $rel.Published.AddHours(-1)
+}
+
+# Downloads release `rel`'s engine zip and its SHA256SUMS.txt, checks the zip and the executable in it against
+# the sums, and puts it in place of the engine (the one replaced kept as victory-prev.exe). Never while the
+# game runs. Returns a line for the user.
+function Install-EngineRelease($cfg, $rel) {
+  if (Get-Process victory -ErrorAction SilentlyContinue) { throw 'the game is running: close it first' }
+  $exe = "$($cfg.paths.engine)"
+  if (-not $exe) { throw 'no engine path is set (Paths page)' }
+  $tmp = Join-Path $env:TEMP "victory-engine-$($rel.Tag)"
+  Remove-Item -Recurse -Force $tmp -ErrorAction SilentlyContinue
+  New-Item -ItemType Directory -Force $tmp | Out-Null
+  try {
+    $zip = Join-Path $tmp 'engine.zip'; $sums = Join-Path $tmp 'SHA256SUMS.txt'
+    Save-Urls @{ $rel.Zip = $zip; $rel.Sums = $sums }
+    $want = @{}
+    foreach ($line in (Get-Content -LiteralPath $sums)) { if ($line -match '^([0-9a-fA-F]{64})\s+\*?(\S+)$') { $want[$Matches[2]] = $Matches[1].ToLower() } }
+    $got = (Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash.ToLower()
+    if ($want['victory-lowvram-windows-x64.zip'] -ne $got) { throw 'the download does not match the release''s SHA256SUMS.txt: not installed' }
+    Expand-Archive -LiteralPath $zip -DestinationPath (Join-Path $tmp 'x') -Force
+    $new = Join-Path $tmp 'x\victory.exe'
+    if (-not (Test-Path -LiteralPath $new) -or $want['victory.exe'] -ne (Get-FileHash -LiteralPath $new -Algorithm SHA256).Hash.ToLower()) {
+      throw 'victory.exe in the download does not match SHA256SUMS.txt: not installed'
+    }
+    New-Item -ItemType Directory -Force (Split-Path $exe) | Out-Null
+    if (Test-Path -LiteralPath $exe) { Copy-Item -LiteralPath $exe -Destination (Join-Path (Split-Path $exe) 'victory-prev.exe') -Force }
+    Copy-Item -LiteralPath $new -Destination $exe -Force
+    $cfg.updates.engineRelease = $rel.Tag
+    "Engine updated to the release '$($rel.Name)' ($($rel.MB) MB, checked against its SHA256 sums; the previous engine is kept: Use previous engine)."
+  } finally { Remove-Item -Recurse -Force $tmp -ErrorAction SilentlyContinue }
 }
 
 # Starts the engine update in a process of its own (pull, build, install, keep the previous exe).

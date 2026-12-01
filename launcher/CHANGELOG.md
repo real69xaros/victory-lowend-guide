@@ -2,6 +2,14 @@
 
 Newest first. The launcher shows the entries newer than your version when an update is out.
 
+## 1.5.3 (1 Dec 2026)
+- **The engine updates itself without building:** at start the launcher checks this project's latest GitHub release,
+  and when it is newer than your engine downloads it (about 4 MB), checks it against the release's SHA256 sums and
+  puts it in place, keeping the old one (Use previous engine). Never while the game runs, and never over an engine
+  you build yourself from the source tree. Updates page: **Download latest engine**, and a switch to turn it off.
+- **Faster launcher updates:** only the files that changed are downloaded, all at once (about 2 s instead of 20
+  downloads one by one), and the launcher restarts into the new version by itself when no game is running.
+
 ## 1.5.2 (1 Dec 2026) - test build, please report how the controls feel
 - Engine (press **Update and build engine**, or take the engine from the test release):
   - **Keyboard and mouse:** a PC layout (W A S D, Left Shift sprint, Space, F, R, Tab, Q, Left Ctrl, C, V, Esc) and

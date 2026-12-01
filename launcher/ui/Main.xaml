@@ -361,7 +361,7 @@
       <!-- UPDATES -->
       <TabItem><ScrollViewer VerticalScrollBarVisibility="Auto"><StackPanel Margin="28,24,28,20" MaxWidth="900" HorizontalAlignment="Left">
         <TextBlock Text="Updates" Style="{StaticResource H1}"/>
-        <TextBlock Text="Everything is built from public source. The only file fetched is Microsoft's own DirectX 12 runtime (D3D12Core.dll), kept only with Microsoft's signature." Style="{StaticResource Sub}" Margin="0,0,0,18"/>
+        <TextBlock Text="The engine comes from this project's own GitHub release (checked against the release's SHA256 sums) or is built from public source on this PC. Microsoft's DirectX 12 runtime (D3D12Core.dll) is kept only with Microsoft's signature." Style="{StaticResource Sub}" Margin="0,0,0,18"/>
         <Border Style="{StaticResource Card}"><StackPanel>
           <TextBlock Text="Status" Style="{StaticResource H2}"/>
           <TextBlock x:Name="LauncherVersionText" Style="{StaticResource Sub}"/>
@@ -372,7 +372,8 @@
             <Button x:Name="SetupPC" Style="{StaticResource Primary}" Content="Set up my PC"/>
             <Button x:Name="PrebuildShaders" Content="Pre-build shaders"/>
             <Button x:Name="GetSource" Content="Get source (git clone)"/>
-            <Button x:Name="UpdateEngine" Style="{StaticResource Primary}" Content="Update and build engine"/>
+            <Button x:Name="DownloadEngine" Style="{StaticResource Primary}" Content="Download latest engine"/>
+            <Button x:Name="UpdateEngine" Content="Update and build engine"/>
             <Button x:Name="BuildOnly" Content="Build without pulling"/>
             <Button x:Name="UpdateLauncher" Content="Update launcher files"/>
             <Button x:Name="Rollback" Content="Use previous engine"/>
@@ -380,6 +381,7 @@
           </WrapPanel>
           <CheckBox x:Name="AutoCheckCheck" Content="Check for updates when the launcher starts" Margin="0,14,0,0"/>
           <CheckBox x:Name="AutoLauncherCheck" Content="Install new launcher versions automatically (new presets and optimizations)"/>
+          <CheckBox x:Name="AutoEngineCheck" Content="Install new engine releases automatically (a 4 MB download, never while the game runs)"/>
         </StackPanel></Border>
         <Border Style="{StaticResource Card}"><StackPanel>
           <TextBlock Text="What is new" Style="{StaticResource H2}"/>

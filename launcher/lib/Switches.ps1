@@ -21,7 +21,8 @@ function New-DefaultConfig {
                               helperPriority = $true; fillAheadKeep = $true; cardSyncBatch = $true; smallTextures = $true; uploadGuard = $true;
                               ambientSettle = $true; bakeSourcesMB = 512; processPriority = 'AboveNormal'; stagingPool = $false }
     advanced    = [ordered]@{ logLevel = 'info'; overrides = [ordered]@{} }
-    updates     = [ordered]@{ autoCheck = $true; autoInstallLauncher = $true; repo = 'real69xaros/victory-lowend-guide'; branch = 'main'; lastChecked = ''; profile = 'release'; releaseMoved = $false }
+    updates     = [ordered]@{ autoCheck = $true; autoInstallLauncher = $true; repo = 'real69xaros/victory-lowend-guide'; branch = 'main'; lastChecked = ''; profile = 'release'; releaseMoved = $false
+                              autoInstallEngine = $true; engineRelease = '' }
     ui          = [ordered]@{ minimizeOnPlay = $false; keepSessions = 30; lastSeenVersion = ''
                               # After each play: a report (PC, settings, fps, the log's last lines; no user name, no
                               # paths of yours) to the developer's Discord channel, to find what to optimize next.

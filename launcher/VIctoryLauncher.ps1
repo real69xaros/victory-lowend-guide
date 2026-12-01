@@ -104,7 +104,7 @@ function Set-UiFromConfig {
     $ui.AmbientSettleCheck.IsChecked = [bool]$p.ambientSettle; $ui.AsyncPresentCheck.IsChecked = [bool]$p.asyncPresent
     $ui.HelperPrioCheck.IsChecked = [bool]$p.helperPriority; Set-Combo $ui.BakeMBBox $p.bakeSourcesMB; Set-Combo $ui.PriorityBox $p.processPriority
     Set-Combo $ui.LogLevelBox $cfg.advanced.logLevel
-    $ui.AutoCheckCheck.IsChecked = [bool]$cfg.updates.autoCheck; $ui.AutoLauncherCheck.IsChecked = [bool]$cfg.updates.autoInstallLauncher; $ui.RepoBox.Text = $cfg.updates.repo; $ui.BranchBox.Text = $cfg.updates.branch
+    $ui.AutoCheckCheck.IsChecked = [bool]$cfg.updates.autoCheck; $ui.AutoLauncherCheck.IsChecked = [bool]$cfg.updates.autoInstallLauncher; $ui.AutoEngineCheck.IsChecked = [bool]$cfg.updates.autoInstallEngine; $ui.RepoBox.Text = $cfg.updates.repo; $ui.BranchBox.Text = $cfg.updates.branch
     Set-Combo $ui.ProfileBox $cfg.updates.profile
     $ui.GamePath.Text = $cfg.paths.game; $ui.EnginePath.Text = $cfg.paths.engine; $ui.SourcePath.Text = $cfg.paths.source
     $ui.DataPath.Text = $cfg.paths.data; $ui.CachePath.Text = $cfg.paths.cache; $ui.LogsPath.Text = $cfg.paths.logs
@@ -357,7 +357,8 @@ function Start-UpdateCheck([switch]$Quiet) {
   Start-Background { param($c)
     $h = Get-RemoteHead $c; $local = Get-LocalHead $c
     $rel = $null; try { $rel = Get-LauncherRelease $c } catch {}
-    @{ Head = $h; Local = $local; Changes = @(Get-RemoteChanges $c $local); Release = $rel } } @($c) {
+    $eng = $null; try { $eng = Get-EngineRelease $c } catch {}
+    @{ Head = $h; Local = $local; Changes = @(Get-RemoteChanges $c $local); Release = $rel; Engine = $eng } } @($c) {
     param($r, $err)
     if ($err) { $ui.RemoteCommitText.Text = "Could not reach GitHub: $err"; return }
     $h = $r.Head
@@ -372,6 +373,10 @@ function Start-UpdateCheck([switch]$Quiet) {
       $inSource = $cfg.paths.source -and $PSScriptRoot.StartsWith($cfg.paths.source, [StringComparison]::OrdinalIgnoreCase)
       if ($cfg.updates.autoInstallLauncher -and -not $inSource) { Install-LauncherUpdate }
       else { Show-Banner "Launcher $($rel.Version) is out (you have $script:LauncherVersion): new presets and optimizations." 'Install update' { Install-LauncherUpdate } }
+    } elseif (Test-EngineReleaseNewer $cfg $r.Engine) {
+      $script:pendingEngine = $r.Engine
+      if ($cfg.updates.autoInstallEngine -and -not $script:session) { Install-EngineUpdate }
+      else { Show-Banner "A newer engine is out: '$($r.Engine.Name)' ($($r.Engine.MB) MB)." 'Download engine' { Install-EngineUpdate } }
     } elseif ($behind) {
       $n = @($r.Changes).Count
       Show-Banner "Engine update available: $(if ($n) { "$n new commit(s), " })newest '$($h.Message)'." 'Update engine' { $ui.NavUpdates.IsChecked = $true; Start-Build }
@@ -395,7 +400,23 @@ function Install-LauncherUpdate {
     param($msg, $err)
     $v = $script:pendingRelease.Version
     if ($err) { Show-Banner "Launcher $v is out, but installing it failed: $err" 'Try again' { Install-LauncherUpdate }; return }
+    # No game running: the new launcher starts at once (settings and logs stay).
+    if (-not $script:session) { Restart-Launcher; return }
     Show-Banner "Launcher $v installed: new presets and optimizations. Restart to use it." 'Restart now' { Restart-Launcher }
+  }
+}
+
+# Downloads and installs the latest engine release in the background (checked against its SHA256 sums).
+function Install-EngineUpdate {
+  if ($script:session) { Show-Message 'Close the game first; then the engine can be updated.'; return }
+  $rel = $script:pendingEngine
+  Show-Banner "Downloading the engine '$($rel.Name)' ..." 'Updates page' { $ui.NavUpdates.IsChecked = $true }
+  Start-Background { param($c, $rel) $m = Install-EngineRelease $c $rel; @{ Message = $m; Tag = $c.updates.engineRelease } } @($cfg, $rel) {
+    param($r, $err)
+    if ($err) { Show-Banner "The engine update failed: $err" 'Try again' { Install-EngineUpdate }; return }
+    $cfg.updates.engineRelease = $r.Tag; Save-Config $cfg
+    try { Update-UpdateTexts } catch {}
+    Show-Banner $r.Message 'Pre-build shaders' { $ui.NavUpdates.IsChecked = $true; $ui.PrebuildShaders.RaiseEvent((New-Object Windows.RoutedEventArgs([Windows.Controls.Button]::ClickEvent))) }
   }
 }
 
@@ -408,6 +429,16 @@ $ui.CheckUpdates.Add_Click({ Start-UpdateCheck })
 $ui.UpdateBannerButton.Add_Click({ & $script:bannerAction })
 $ui.AutoCheckCheck.Add_Click({ $cfg.updates.autoCheck = [bool]$ui.AutoCheckCheck.IsChecked; Save-Config $cfg })
 $ui.AutoLauncherCheck.Add_Click({ $cfg.updates.autoInstallLauncher = [bool]$ui.AutoLauncherCheck.IsChecked; Save-Config $cfg })
+$ui.AutoEngineCheck.Add_Click({ $cfg.updates.autoInstallEngine = [bool]$ui.AutoEngineCheck.IsChecked; Save-Config $cfg })
+$ui.DownloadEngine.Add_Click({
+  Set-Status 'Looking for the latest engine release ...'
+  Start-Background { param($c) Get-EngineRelease $c } @($cfg) {
+    param($rel, $err)
+    if ($err -or -not $rel) { Show-Message "No engine release could be found: $err"; return }
+    $script:pendingEngine = $rel
+    Install-EngineUpdate
+  }
+})
 $ui.RepoBox.Add_LostFocus({ if ($ui.RepoBox.Text -match '^[\w.-]+/[\w.-]+$') { $cfg.updates.repo = $ui.RepoBox.Text; Save-Config $cfg } })
 $ui.BranchBox.Add_LostFocus({ if ($ui.BranchBox.Text -match '^[\w./-]+$') { $cfg.updates.branch = $ui.BranchBox.Text; Save-Config $cfg } })
 $ui.ProfileBox.Add_SelectionChanged({ if (-not $script:loading) { $cfg.updates.profile = Get-Combo $ui.ProfileBox; Save-Config $cfg } })
