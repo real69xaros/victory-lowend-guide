@@ -152,7 +152,8 @@ function Get-EngineRelease($cfg) {
 function Test-EngineReleaseNewer($cfg, $rel) {
   if (-not $rel) { return $false }
   $exe = "$($cfg.paths.engine)"
-  if (-not $exe -or -not (Test-Path -LiteralPath $exe)) { return $false }
+  # No engine yet (a fresh install without the build tools): the release is the way to one.
+  if (-not $exe -or -not (Test-Path -LiteralPath $exe)) { return $true }
   if ($cfg.paths.source -and $exe.StartsWith($cfg.paths.source, [StringComparison]::OrdinalIgnoreCase)) { return $false }
   if ($cfg.updates.engineRelease -eq $rel.Tag) { return $false }
   (Get-Item -LiteralPath $exe).LastWriteTime -lt $rel.Published.AddHours(-1)
@@ -164,7 +165,8 @@ function Test-EngineReleaseNewer($cfg, $rel) {
 function Install-EngineRelease($cfg, $rel) {
   if (Get-Process victory -ErrorAction SilentlyContinue) { throw 'the game is running: close it first' }
   $exe = "$($cfg.paths.engine)"
-  if (-not $exe) { throw 'no engine path is set (Paths page)' }
+  # No engine path yet: the launcher's own folder.
+  if (-not $exe) { $exe = Join-Path $env:LOCALAPPDATA 'VIctoryLauncher\engine\victory.exe'; $cfg.paths.engine = $exe }
   $tmp = Join-Path $env:TEMP "victory-engine-$($rel.Tag)"
   Remove-Item -Recurse -Force $tmp -ErrorAction SilentlyContinue
   New-Item -ItemType Directory -Force $tmp | Out-Null

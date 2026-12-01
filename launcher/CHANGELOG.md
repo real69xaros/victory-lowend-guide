@@ -2,6 +2,10 @@
 
 Newest first. The launcher shows the entries newer than your version when an update is out.
 
+## 1.5.4 (1 Dec 2026)
+- A new install with no engine yet gets one from the latest release (about 4 MB, SHA256-checked) instead of needing
+  Set up my PC's build tools first.
+
 ## 1.5.3 (1 Dec 2026)
 - **The engine updates itself without building:** at start the launcher checks this project's latest GitHub release,
   and when it is newer than your engine downloads it (about 4 MB), checks it against the release's SHA256 sums and
