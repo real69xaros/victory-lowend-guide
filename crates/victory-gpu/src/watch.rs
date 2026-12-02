@@ -831,7 +831,42 @@ struct Guards {
     /// others are answered from their notes, which then grow old
     /// ([`note_life`]).
     holes: BTreeSet<usize>,
+    /// With [`hot`]: when each block was last made read-only.
+    guarded_at: BTreeMap<usize, std::time::Instant>,
+    /// With [`hot`]: blocks a write opened soon after their guard, left
+    /// open (reported written at every asking) until the time given.
+    resting: BTreeMap<usize, std::time::Instant>,
 }
+
+/// How long a block the title writes again soon after its guard is left
+/// open (`VICTORY_GUARD_HOT=<milliseconds>`; off unless given). After
+/// cold-project-vi's switch of the same name: nearly every block made
+/// read-only is written again within a frame, each time a fault on a title
+/// thread and two changes of protection. A resting block is not made
+/// read-only: every asking reports it written and its copy takes it, so no
+/// write is missed; only the faults go.
+fn hot() -> Option<std::time::Duration> {
+    #[cfg(test)]
+    if let Some(keep) = HOT_IN_TEST.get() {
+        return (!keep.is_zero()).then_some(keep);
+    }
+    static HOT: std::sync::OnceLock<Option<std::time::Duration>> = std::sync::OnceLock::new();
+    *HOT.get_or_init(|| {
+        let ms = std::env::var("VICTORY_GUARD_HOT").ok().and_then(|v| v.trim().parse::<f64>().ok()).filter(|ms| *ms > 0.0)?;
+        tracing::info!(ms, "blocks written again soon after their guard are left open (VICTORY_GUARD_HOT)");
+        Some(std::time::Duration::from_secs_f64(ms.min(10_000.0) / 1000.0))
+    })
+}
+
+#[cfg(test)]
+thread_local! {
+    /// [`hot`] for this thread's askings and faults (the handler runs on
+    /// the thread that faulted).
+    static HOT_IN_TEST: std::cell::Cell<Option<std::time::Duration>> = const { std::cell::Cell::new(None) };
+}
+
+/// Rests begun since the start ([`hot`]).
+static RESTS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 
 /// Whether a block once guarded stays known as view memory while its
 /// guard is open (`VICTORY_VIEW_KNOWN=1`; off by default).
@@ -882,6 +917,8 @@ static GUARDS: Mutex<Guards> = Mutex::new(Guards {
     viewed: BTreeSet::new(),
     verified: BTreeMap::new(),
     holes: BTreeSet::new(),
+    guarded_at: BTreeMap::new(),
+    resting: BTreeMap::new(),
 });
 
 fn guards() -> std::sync::MutexGuard<'static, Guards> {
@@ -1493,6 +1530,15 @@ fn guard_ms() -> u64 {
 fn guard(start: usize, end: usize) -> Option<Vec<usize>> {
     let keep = if absent_once() { absent_keep_ms() } else { 0 };
     let written = guard_at(start, end, if keep != 0 { guard_ms() } else { 0 }, keep);
+    if hot().is_some() {
+        static CALLS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+        if (CALLS.fetch_add(1, std::sync::atomic::Ordering::Relaxed) + 1).is_multiple_of(65_536) {
+            tracing::info!(
+                rests = RESTS.load(std::sync::atomic::Ordering::Relaxed),
+                "blocks left open after a write soon after their guard, since the start (VICTORY_GUARD_HOT)"
+            );
+        }
+    }
     // Always on: the counts every 65,536 askings (in turn they are said
     // at each change).
     if absent_mode() == 1 {
@@ -1545,6 +1591,7 @@ fn guard_at(start: usize, end: usize, now: u64, keep: u64) -> Option<Vec<usize>>
     }
     let mut next_clean = 0;
     let mut uncommitted_until = first;
+    let rest_now = (!g.resting.is_empty()).then(std::time::Instant::now);
     for block in first..=last {
         while next_clean < clean.len() && clean[next_clean] < block {
             next_clean += 1;
@@ -1585,6 +1632,18 @@ fn guard_at(start: usize, end: usize, now: u64, keep: u64) -> Option<Vec<usize>>
                 // Written through the runtime, still read-only.
                 g.clean.insert(block);
             } else {
+                if let Some(now) = rest_now
+                    && let Some(&until) = g.resting.get(&block)
+                {
+                    if now < until {
+                        // Resting ([`hot`]): reported written, left open.
+                        if let Some(from) = run.take() {
+                            protect(&mut g, from, block);
+                        }
+                        continue;
+                    }
+                    g.resting.remove(&block);
+                }
                 run.get_or_insert(block);
                 continue;
             }
@@ -1732,6 +1791,12 @@ fn protect_here(g: &mut Guards, from: usize, to: usize) {
     let note = |g: &mut Guards, from: usize, to: usize| {
         g.protected.extend(from..to);
         g.clean.extend(from..to);
+        if hot().is_some() {
+            let now = std::time::Instant::now();
+            for block in from..to {
+                g.guarded_at.insert(block, now);
+            }
+        }
         if view_known() {
             g.viewed.extend(from..to);
         }
@@ -1822,9 +1887,17 @@ fn open_here(g: &mut Guards, start: usize, end: usize) -> bool {
         .range(start / BLOCK..end.div_ceil(BLOCK))
         .copied()
         .collect();
+    let hot_now = hot().map(|keep| (keep, std::time::Instant::now()));
     for &block in &blocks {
         g.protected.remove(&block);
         g.clean.remove(&block);
+        if let Some((keep, now)) = hot_now
+            && g.guarded_at.remove(&block).is_some_and(|at| now.saturating_duration_since(at) < keep)
+        {
+            g.resting.insert(block, now + keep);
+            // (Counted only: this runs in the fault handler, said by [`guard`].)
+            RESTS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        }
         // Before the block can be written ([`PUBLISHED`]; nothing to do
         // where no bit was ever set).
         PUBLISHED.clear(block);
@@ -2089,6 +2162,20 @@ pub fn title_memory_remapped(at: usize, len: usize) {
     let aliased: Vec<usize> = g.aliased.range(at / BLOCK..at.saturating_add(len).div_ceil(BLOCK)).copied().collect();
     for block in aliased {
         g.aliased.remove(&block);
+    }
+    // What stands there now is new: no rest ([`hot`]) carries over to it.
+    let (first, last) = (at / BLOCK, at.saturating_add(len).div_ceil(BLOCK));
+    if !g.resting.is_empty() {
+        let resting: Vec<usize> = g.resting.range(first..last).map(|(&block, _)| block).collect();
+        for block in resting {
+            g.resting.remove(&block);
+        }
+    }
+    if !g.guarded_at.is_empty() {
+        let guarded: Vec<usize> = g.guarded_at.range(first..last).map(|(&block, _)| block).collect();
+        for block in guarded {
+            g.guarded_at.remove(&block);
+        }
     }
     if view_known() {
         // The runtime calls this for two things only (`xmem`: `map` and
@@ -2667,6 +2754,33 @@ mod tests {
         unsafe { ((other + BLOCK + 8) as *mut u8).write(1) };
         assert_eq!(guard(guarded, guarded + SIZE), Some(vec![pages(1)]));
         assert_eq!(guard(guarded, guarded + SIZE), Some(Vec::new()));
+        drop_views(section, &[guarded, other], SIZE);
+    }
+
+    /// With [`hot`]: a block written soon after its guard is left open and
+    /// reported written at every check while it rests (a write then makes
+    /// no fault and is not missed), and guarded again after its rest.
+    #[test]
+    fn a_block_written_soon_after_its_guard_rests_open_and_is_reported() {
+        const SIZE: usize = 2 * BLOCK;
+        HOT_IN_TEST.set(Some(std::time::Duration::from_millis(300)));
+        let (section, guarded, other) = two_views(SIZE);
+        let pages = |block: usize| (guarded + block * BLOCK) / PAGE;
+        assert_eq!(guard(guarded, guarded + SIZE), Some(vec![pages(0), pages(1)]));
+        assert_eq!(guard(guarded, guarded + SIZE), Some(Vec::new()), "nothing written yet");
+        // SAFETY: the guarded view, read-write once the handler has opened it.
+        unsafe { ((guarded + 8) as *mut u8).write(1) };
+        assert_eq!(guard(guarded, guarded + SIZE), Some(vec![pages(0)]));
+        assert!(writable(guarded), "resting: left open");
+        assert_eq!(guard(guarded, guarded + SIZE), Some(vec![pages(0)]), "resting: reported written again");
+        // SAFETY: as above; open, so no fault.
+        unsafe { ((guarded + 16) as *mut u8).write(2) };
+        assert_eq!(guard(guarded, guarded + SIZE), Some(vec![pages(0)]));
+        std::thread::sleep(std::time::Duration::from_millis(350));
+        assert_eq!(guard(guarded, guarded + SIZE), Some(vec![pages(0)]), "the rest over: taken and guarded");
+        assert!(!writable(guarded), "guarded again");
+        assert_eq!(guard(guarded, guarded + SIZE), Some(Vec::new()));
+        HOT_IN_TEST.set(None);
         drop_views(section, &[guarded, other], SIZE);
     }
 

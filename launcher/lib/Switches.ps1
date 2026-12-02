@@ -136,6 +136,8 @@ function Get-GameEnvironment($cfg) {
     VICTORY_HEAP_PASS_MARKED = '1'
     VICTORY_JOIN_COPIES = '1'   # adjacent title-memory copies joined: ~3% more frames walking (TRICKS 132)
     VICTORY_FRAME_LOG = '1'     # long frames logged in release builds too (session reports count stutters; no cost measured)
+    VICTORY_GUARD_HOT = '50'    # blocks the game writes again right after their guard stay open 50 ms: outdoors 142 vs 164 ms a frame (2 Dec)
+    VICTORY_LOW_VOLUMETRIC = '1' # volumetric fog at 128 px: outdoors 140 vs 164 ms, a little less haze, same picture otherwise (2 Dec)
   }
   # Ray-traced and volumetric passes left out (their hash list lives in the source tree).
   $rt = if ($cfg.paths.source) { Join-Path $cfg.paths.source 'scripts\rt_off_hashes.txt' } else { '' }

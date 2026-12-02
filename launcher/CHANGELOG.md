@@ -2,6 +2,13 @@
 
 Newest first. The launcher shows the entries newer than your version when an update is out.
 
+## 1.5.9 (2 Dec 2026)
+- **Outdoors faster:** memory blocks the game writes again and again stay open for 50 ms instead of being guarded and
+  opened on every write (`VICTORY_GUARD_HOT`, after cold-project-vi), and the volumetric fog runs at 128 px
+  (`VICTORY_LOW_VOLUMETRIC`). On a 4 GB laptop walking outdoors: about 140 ms a frame instead of 164; indoors the same
+  as before. The fog looks a little less hazy; nothing else changes in the picture. Needs an engine from 2 Dec for the
+  first one (older engines ignore it).
+
 ## 1.5.8 (1 Dec 2026)
 - Textures back to 1.5.6's settings (drop mips 2, 1.5 GB on 4 GB cards): with 1.5.7's size cap the picture looked
   darker and coarser in play. The fog cap and the heat haze left out stay. The cap is still a choice
