@@ -5,8 +5,8 @@ Newest first. The launcher shows the entries newer than your version when an upd
 ## 1.5.9 (2 Dec 2026)
 - **Outdoors faster:** memory blocks the game writes again and again stay open for 50 ms instead of being guarded and
   opened on every write (`VICTORY_GUARD_HOT`, after cold-project-vi), and the volumetric fog runs at 128 px
-  (`VICTORY_LOW_VOLUMETRIC`). On a 4 GB laptop walking outdoors: about 140 ms a frame instead of 164; indoors the same
-  as before. The fog looks a little less hazy; nothing else changes in the picture. Needs an engine from 2 Dec for the
+  (`VICTORY_LOW_VOLUMETRIC`). On a 4 GB laptop walking outdoors: about 150 ms a frame with the first and 140 with the
+  second, instead of 164 (single runs vary by about 15 ms); indoors the same as before. The fog looks a little less hazy; nothing else changes in the picture. Needs an engine from 2 Dec for the
   first one (older engines ignore it).
 
 ## 1.5.8 (1 Dec 2026)
