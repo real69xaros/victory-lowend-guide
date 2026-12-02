@@ -12,7 +12,7 @@ param([switch]$Local, [switch]$NoStart, [string]$Repo = 'real69xaros/victory-low
 $ErrorActionPreference = 'Stop'
 $files = @('VIctoryLauncher.ps1', 'Launch VIctory.cmd', 'Install.cmd', 'install.ps1', 'README.md', 'VERSION', 'CHANGELOG.md', 'files.txt', 'ui/Main.xaml',
   'lib/Switches.ps1', 'lib/Config.ps1', 'lib/Engine.ps1', 'lib/Update.ps1', 'lib/System.ps1', 'lib/Build-Engine.ps1', 'lib/Setup-PC.ps1',
-  'lib/Prebuild-Shaders.ps1', 'lib/Agility.ps1', 'lib/Uninstall.ps1', 'data/rt_off_hashes.txt')
+  'lib/Prebuild-Shaders.ps1', 'lib/Agility.ps1', 'lib/Uninstall.ps1', 'data/rt_off_hashes.txt', 'data/game-files-1.0.2.1.txt')
 $dest = Join-Path $env:LOCALAPPDATA 'VIctoryLauncher\app'
 
 Write-Host ''

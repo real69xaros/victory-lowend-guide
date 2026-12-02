@@ -2,6 +2,11 @@
 
 Newest first. The launcher shows the entries newer than your version when an update is out.
 
+## 1.6.0 (2 Dec 2026)
+- **Game files checked:** the launcher compares the game folder with the list of the 1.0.2.1 files (sizes, under a
+  second). A file missing or cut short makes a new game stop on the loading screen with no error message; the Play
+  page now says so and which file, and session reports carry the result. A copy of another version is named as such.
+
 ## 1.5.9 (2 Dec 2026)
 - **Outdoors faster:** memory blocks the game writes again and again stay open for 50 ms instead of being guarded and
   opened on every write (`VICTORY_GUARD_HOT`, after cold-project-vi), and the volumetric fog runs at 128 px

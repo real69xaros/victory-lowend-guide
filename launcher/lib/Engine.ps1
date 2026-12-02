@@ -187,6 +187,7 @@ function Send-SessionReport($cfg, [string]$sessionDir, $sum, [string]$version) {
     $lines += "World ($($stats.worldSamples) samples after $($stats.loadingLeftOut) of loading): $($stats.fps) fps, $($stats.msFrame) ms/frame, preparing $($stats.preparing) (copies $($stats.copies), textures $($stats.textures)), copying back $($stats.copyingBack), heap pass $($stats.heapPass), $($stats.draws) draws | $stut"
   } else { $lines += 'World: never reached (no frame with over 500 draws in the log)' }
   if ($null -ne $stats.cacheHits) { $lines += "Shader cache: $($stats.cacheHits) found, $($stats.cacheMisses) translated" }
+  try { $gf = Get-GameFilesLine "$($cfg.paths.game)"; if ($gf) { $lines += "Game files: $gf" } } catch {}
   $content = ($lines -join "`n")
   if ($content.Length -gt 1900) { $content = $content.Substring(0, 1900) }
   $zip = New-Report $cfg $sessionDir '' $env:TEMP

@@ -19,3 +19,4 @@ lib/Prebuild-Shaders.ps1
 lib/Agility.ps1
 lib/Uninstall.ps1
 data/rt_off_hashes.txt
+data/game-files-1.0.2.1.txt

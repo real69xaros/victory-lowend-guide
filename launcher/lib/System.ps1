@@ -61,6 +61,40 @@ function Backup-Saves($cfg) {
 # The oldest engine build the presets are meant for (raise it when an engine change matters to every player).
 $script:MinEngineDate = '2026-12-01'
 
+# The game folder against the 1.0.2.1 file list (data\game-files-1.0.2.1.txt): files missing or of another size.
+# A player's new game stopped on the loading screen on this engine and on Foxhound alike while the same engine
+# started a new game here (2 Dec): a copy with a file missing or cut short does that, with no error.
+# Sizes only (about a second); the list's SHA-256 is for a full check by hand.
+function Test-GameFiles([string]$gameExe) {
+  $r = [ordered]@{ Checked = 0; Missing = @(); WrongSize = @() }
+  try {
+    if (-not $gameExe -or -not (Test-Path -LiteralPath $gameExe)) { return $null }
+    $dir = [IO.Path]::GetDirectoryName($gameExe)
+    $list = Join-Path (Split-Path $PSScriptRoot -Parent) 'data\game-files-1.0.2.1.txt'
+    if (-not (Test-Path -LiteralPath $list)) { return $null }
+    foreach ($line in Get-Content -LiteralPath $list) {
+      if ($line -match '^\s*#' -or $line -notmatch '^([0-9a-f]{64}) (\d+) (.+)$') { continue }
+      $size = [int64]$Matches[2]; $rel = $Matches[3].Trim()
+      $r.Checked++
+      $p = Join-Path $dir ($rel -replace '/', '\')
+      $f = Get-Item -LiteralPath $p -ErrorAction SilentlyContinue
+      if (-not $f) { $r.Missing += $rel } elseif ($f.Length -ne $size) { $r.WrongSize += $rel }
+    }
+  } catch { return $null }
+  $r
+}
+
+# One line on the game files for reports: '' when they could not be checked.
+function Get-GameFilesLine([string]$gameExe) {
+  $t = Test-GameFiles $gameExe
+  if (-not $t -or -not $t.Checked) { return '' }
+  $bad = @($t.Missing) + @($t.WrongSize)
+  if (-not $bad.Count) { return "all $($t.Checked) of the 1.0.2.1 files present, sizes right" }
+  if ($bad.Count * 2 -gt $t.Checked) { return "**another version than 1.0.2.1** ($($bad.Count) of $($t.Checked) files differ)" }
+  $names = ($bad | Select-Object -First 4) -join ', '
+  "**$(@($t.Missing).Count) missing, $(@($t.WrongSize).Count) of another size** of $($t.Checked) (1.0.2.1 list): $names$(if ($bad.Count -gt 4) { ', ...' })"
+}
+
 function Get-PerformanceTips($cfg) {
   if ($null -eq $script:PerfTipsCache) {
     $t = @()
@@ -79,6 +113,17 @@ function Get-PerformanceTips($cfg) {
       # every time (player reports, 1 Dec).
       $ram = (Get-HardwareInfo).RamGB
       if ($ram -gt 0 -and $ram -lt 12) { $t += "This PC has $ram GB of RAM: VIctory needs about 16 GB. With less, the game runs out of memory while it loads (it stops before the world)." }
+    } catch {}
+    try {
+      $g = Test-GameFiles "$($cfg.paths.game)"
+      if ($g -and $g.Checked -and (@($g.Missing).Count + @($g.WrongSize).Count)) {
+        $bad = @($g.Missing) + @($g.WrongSize)
+        if ($bad.Count * 2 -gt $g.Checked) {
+          $t += "Game files: this copy is not version 1.0.2.1, the one VIctory is made and tested with ($($bad.Count) of $($g.Checked) files differ). Other versions may stop while loading."
+        } else {
+        $t += "Game files: $(@($g.Missing).Count) missing and $(@($g.WrongSize).Count) of the wrong size (e.g. $($bad[0])). A copy with a file missing or cut short stops on the loading screen with no error: copy the game again."
+        }
+      }
     } catch {}
     $script:PerfTipsCache = $t
   }
